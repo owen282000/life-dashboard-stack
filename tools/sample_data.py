@@ -207,6 +207,11 @@ def health_records(person, days):
                                       ("walking_double_support", "percentage", both_feet)):
                 out[key].append({field: value, **span, "source": phone,
                                  "uuid": stable_uuid(person.seed, key, d, h, upper=True)})
+        if not counted and ios and local_dt(d, 0) <= NOW:
+            # Before the first steps of the day the Fitness app already has the day's rings, empty.
+            rings.append({"date": d.isoformat(), "move_kcal": 0, "move_goal_kcal": 480,
+                          "exercise_minutes": 0, "exercise_goal_minutes": 30,
+                          "stand_hours": 0, "stand_goal_hours": 12})
         if counted:
             active = round(counted * 0.042 + r.uniform(20, 60), 1)
             hours_so_far = min(24.0, max(0.0, (min(NOW, local_dt(d, 24)) - local_dt(d, 0)).total_seconds() / 3600))
