@@ -7,6 +7,11 @@ Every release of the Life Dashboard Stack and what changed in it. The format fol
 ### Added
 
 - Calories and distance per workout. The apps can send `kcal` (active energy) and `meters` (distance) with an `exercise` session; `dash.workouts` shows them as `active_kcal` and `distance_m`, and `/api/workouts` and the MCP tool `workouts` return `active_kcal` and `distance_km`, with both totals in the tool's summary. In the Activity dashboard the Workouts table has a Calories and a Distance column, and two new panels, Workout calories per week and Workout distance per week, show both by activity. A workout without the fields, and every workout stored before, has them empty; nothing else changes, and the views pick the columns up at the next start.
+- An iPhone's Activity rings. The app sends them as `activity_rings`, one item per day without a record ID, and until now the receiver skipped them. It stores one row per phone and date, and a newer payload replaces the day. The view `dash.ring_days` has the progress and the goal of the Move, Exercise and Stand ring, `GET /api/rings` and the MCP tool `activity_rings` return them, and the Activity dashboard shows each ring per day against its goal.
+- Floors, elevation, wheelchair pushes and daylight per day, from the daily totals the apps now send: `dash.activity_days` has `floors`, `elevation_m`, `wheelchair_pushes` and `daylight_min`, `/api/days` and the `daily_summary` tool carry them, and the Activity dashboard has the panels **Floors per day** and **Daylight per day**.
+- An iPhone's walking speed, step length, asymmetry, double support and steadiness, and its wrist temperature during sleep, in `dash.measurements` and `dash.measurement_days`.
+- Thirteen metrics for `/api/series`, `/api/trend` and the `trend` tool: `floors`, `elevation_m`, `wheelchair_pushes`, `daylight_min`, `move_kcal`, `ring_exercise_min`, `stand_h`, `wrist_temperature`, `walking_speed`, `walking_step_length`, `walking_asymmetry`, `walking_double_support` and `walking_steadiness`. The catalog (`/api/catalog`, `data_catalog`) says which of them a phone has data for, and gives the days of its rings.
+- The sample data has floors for both phones, elevation for the Android phone, and rings, daylight, the walking measures and wrist temperature for the iPhone.
 
 ### Changed
 

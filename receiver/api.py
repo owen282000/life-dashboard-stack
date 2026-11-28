@@ -109,6 +109,13 @@ def get_workouts(reader, params):
     return _rows_body(reader, start, end, phone, rows, truncated)
 
 
+def get_rings(reader, params):
+    phone = reader.require_phone(params.get("phone"))
+    start, end = _range(reader, params)
+    rows, truncated = reader.rings(start, end, phone, ROW_CAP)
+    return _rows_body(reader, start, end, phone, rows, truncated)
+
+
 def get_screen_time(reader, params):
     phone = reader.require_phone(params.get("phone"))
     raw = params.get("date")
@@ -155,6 +162,7 @@ ROUTES = {
     "/api/days": (get_days, {"from", "to", "phone"}),
     "/api/sleep": (get_sleep, {"from", "to", "phone"}),
     "/api/workouts": (get_workouts, {"from", "to", "phone"}),
+    "/api/rings": (get_rings, {"from", "to", "phone"}),
     "/api/screen-time": (get_screen_time, {"date", "phone"}),
     "/api/series": (get_series, {"metric", "from", "to", "phone"}),
     "/api/trend": (get_trend, {"metric", "days", "phone"}),

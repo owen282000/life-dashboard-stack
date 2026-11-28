@@ -3,8 +3,10 @@
 The installs are demo-android (Health Connect plus screen time) and demo-iphone (Apple
 Health). Everything is generated: a watch and a phone that both count steps, heart rate
 every 5 minutes, nights with sleep stages, weigh-ins, workouts, resting heart rate, HRV,
-SpO2, breathing rate, VO2 max, blood pressure, and per-app screen time whose last use of
-the evening follows bedtime.
+SpO2, breathing rate, VO2 max, blood pressure, floors climbed, and per-app screen time
+whose last use of the evening follows bedtime. The Android phone also has elevation gained;
+the iPhone has its Activity rings, time in daylight, the walking measures and the wrist
+temperature of each night.
 
 Usage:
     URL=http://localhost:8080 SECRET=... TZ=Europe/Amsterdam python3 tools/sample_data.py
@@ -141,6 +143,10 @@ IOS_WORKOUT = {"running": "running", "walking": "walking", "biking": "cycling",
                "strength": "traditional_strength_training"}
 
 
+def weekend(d):
+    return d.weekday() >= 5
+
+
 def health_records(person, days):
     ios = person.ios
     watch = "Apple Watch" if ios else "com.garmin.android.apps.connectmobile"
@@ -148,8 +154,11 @@ def health_records(person, days):
     scale = "Withings" if ios else "com.withings.wiscale2"
     out = {k: [] for k in ("steps", "heart_rate", "sleep", "weight", "body_fat", "exercise",
                            "resting_heart_rate", "heart_rate_variability", "oxygen_saturation",
-                           "respiratory_rate", "vo2_max", "blood_pressure", "skin_temperature")}
-    totals = []
+                           "respiratory_rate", "vo2_max", "blood_pressure", "skin_temperature",
+                           "floors_climbed", "elevation_gained", "time_in_daylight", "walking_speed",
+                           "walking_step_length", "walking_asymmetry", "walking_double_support",
+                           "walking_steadiness", "sleeping_wrist_temperature")}
+    totals, rings = [], []
     for d in days:
         p = person.day(d)
         r = rng(person.seed, "records", d)
@@ -166,12 +175,59 @@ def health_records(person, days):
                                      "end_time": iso(local_dt(d, h + 1)),
                                      "uuid": stable_uuid(person.seed, "steps-phone", d, h, upper=ios),
                                      "source": phone})
+        # Stairs at home and at work, and for the iPhone the daylight its Watch measures and
+        # what it notices about the walk. Their own random stream leaves the rest as it was.
+        x = rng(person.seed, "more", d)
+        floors, climbed, daylight = 0, 0.0, 0.0
+        for h in (8, 12, 18):
+            n = x.randint(1, 5)
+            meters = round(n * 3.1 + x.uniform(-1.0, 4.0), 1)
+            sun = round(x.uniform(8, 34) * (1.5 if weekend(d) else 1.0), 1)
+            pace = round(1.28 + x.uniform(-0.12, 0.14), 3)
+            stride = round(0.71 + x.uniform(-0.05, 0.05), 3)
+            uneven, both_feet = round(x.uniform(0, 4), 1), round(x.uniform(26.5, 30.5), 1)
+            if local_dt(d, h + 1) > NOW:
+                continue
+            span = {"start_time": iso(local_dt(d, h, 5)), "end_time": iso(local_dt(d, h, 25))}
+            floors += n
+            out["floors_climbed"].append({"floors": n, **span, "source": watch,
+                                          "uuid": stable_uuid(person.seed, "floors", d, h, upper=ios)})
+            if not ios:
+                climbed += meters
+                out["elevation_gained"].append({"meters": meters, **span, "source": watch,
+                                                "uuid": stable_uuid(person.seed, "elevation", d, h)})
+                continue
+            daylight += sun
+            out["time_in_daylight"].append({"minutes": sun, "start_time": iso(local_dt(d, h)),
+                                            "end_time": iso(local_dt(d, h + 1)), "source": watch,
+                                            "uuid": stable_uuid(person.seed, "daylight", d, h, upper=True)})
+            for key, field, value in (("walking_speed", "meters_per_second", pace),
+                                      ("walking_step_length", "meters", stride),
+                                      ("walking_asymmetry", "percentage", uneven),
+                                      ("walking_double_support", "percentage", both_feet)):
+                out[key].append({field: value, **span, "source": phone,
+                                 "uuid": stable_uuid(person.seed, key, d, h, upper=True)})
         if counted:
             active = round(counted * 0.042 + r.uniform(20, 60), 1)
             hours_so_far = min(24.0, max(0.0, (min(NOW, local_dt(d, 24)) - local_dt(d, 0)).total_seconds() / 3600))
-            totals.append({"date": d.isoformat(), "steps": counted, "distance_meters": round(counted * 0.74, 1),
-                           "active_calories": active,
-                           "total_calories": round(active + 1690 * hours_so_far / 24, 1)})
+            total = {"date": d.isoformat(), "steps": counted, "distance_meters": round(counted * 0.74, 1),
+                     "active_calories": active,
+                     "total_calories": round(active + 1690 * hours_so_far / 24, 1)}
+            if floors:
+                total["floors_climbed"] = floors
+            if climbed:
+                total["elevation_gained_meters"] = round(climbed, 1)
+            if daylight:
+                total["time_in_daylight_minutes"] = round(daylight, 1)
+            totals.append(total)
+            if ios:
+                # The rings as the Fitness app shows them: active energy against the Move goal,
+                # brisk minutes against 30, and the hours with a minute of standing against 12.
+                w = p["workout"]
+                moved = w[2] if w and w[1] + timedelta(minutes=w[2]) <= NOW else 0
+                rings.append({"date": d.isoformat(), "move_kcal": round(active, 2), "move_goal_kcal": 480,
+                              "exercise_minutes": moved + counted // 900, "exercise_goal_minutes": 30,
+                              "stand_hours": min(x.randint(8, 15), int(hours_so_far)), "stand_goal_hours": 12})
 
         # Heart rate every 5 minutes; one Health Connect record per day holds the samples.
         record = stable_uuid(person.seed, "hr", d)
@@ -236,6 +292,11 @@ def health_records(person, days):
                     out["skin_temperature"].append({
                         "delta_celsius": round(r.uniform(-0.4, 0.4), 2), "baseline_celsius": 33.6,
                         "time": iso(at + timedelta(minutes=3)), "uuid": f"{record_st}#{ms}", "source": watch})
+            if ios:
+                out["sleeping_wrist_temperature"].append({
+                    "celsius": round(35.9 + 0.25 * math.sin((d - TODAY).days / 4.5) + x.uniform(-0.15, 0.15), 2),
+                    "start_time": iso(start), "end_time": iso(end), "source": watch,
+                    "uuid": stable_uuid(person.seed, "wrist", d, upper=True)})
             out["respiratory_rate"].append({"rate": round(r.uniform(13.2, 15.8), 1), "time": iso(end - timedelta(minutes=30)),
                                             "uuid": stable_uuid(person.seed, "resp", d, upper=ios), "source": watch})
             out["resting_heart_rate"].append({"bpm": 54 + r.randint(-3, 4), "time": iso(end + timedelta(minutes=20)),
@@ -269,9 +330,13 @@ def health_records(person, days):
                                           "time": iso(local_dt(d, 8, 10)),
                                           "uuid": stable_uuid(person.seed, "bp", d, upper=ios),
                                           "source": "Omron" if ios else "jp.co.omron.healthcare.omron_connect"})
-    if ios:
-        out.pop("skin_temperature")
-    return out, totals
+        # Apple Health scores steadiness once a week, over the week before.
+        if ios and d.weekday() == 0 and local_dt(d, 9) <= NOW:
+            out["walking_steadiness"].append({
+                "percentage": round(x.uniform(88, 97), 1), "classification": "ok",
+                "start_time": iso(local_dt(d - timedelta(days=7), 9)), "end_time": iso(local_dt(d, 9)),
+                "source": phone, "uuid": stable_uuid(person.seed, "steadiness", d, upper=True)})
+    return {key: items for key, items in out.items() if items}, totals, rings
 
 
 def health_payloads(person, first_day, seq):
@@ -286,14 +351,18 @@ def health_payloads(person, first_day, seq):
         while d <= we.astimezone(LOCAL).date():
             days.append(d)
             d += timedelta(days=1)
-        recs, totals = health_records(person, days)
+        recs, totals, rings = health_records(person, days)
         seq += 1
         p = {"timestamp": iso(NOW), "app_version": "1.6.0" if ios else "1.23.0",
              "source": "healthkit_ios" if ios else "health_connect", "sequence": seq,
              "backfill": True, "window_start": iso(w), "window_end": iso(we),
              "window_complete": True, "daily_totals": totals}
+        if rings:
+            p["activity_rings"] = rings
         for key, items in recs.items():
-            field = "session_end_time" if key == "sleep" else ("start_time" if key in ("steps", "exercise") else "time")
+            # A week's steadiness score goes out with the window it ends in.
+            field = ("session_end_time" if key == "sleep" else "end_time" if key == "walking_steadiness"
+                     else "start_time" if "start_time" in items[0] else "time")
             items = [x for x in items if iso(w) <= x[field] < iso(we)]
             if items:
                 p[key] = items

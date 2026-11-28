@@ -4,8 +4,8 @@ POST /webhook/<label> (or /webhook for the label "default") takes one payload fr
 Android or iPhone app. The receiver checks the size and the HMAC signature, writes the
 payload to the ledger (a body it has seen before is answered as a duplicate), applies the
 deletions it names and then upserts its records, all in one transaction. Records are keyed
-on their uuid, day records on type, install, source, device and date, and bucketed
-series per time window. A write that is
+on their uuid, day records (daily totals, screen time, activity rings) on type, install,
+source, device and date, and bucketed series per time window. A write that is
 older than the stored row on both sequence and build time is skipped, so a payload that
 arrives late cannot undo a newer one.
 
@@ -76,7 +76,9 @@ ENVELOPE_KEYS = {
     "deleted_records", "deletions_unavailable", "records_outside_window", "_diagnostics",
     "_resolutions",
 }
-DAY_TYPES = {"daily_totals", "screen_time"}
+# Types with one record per date and no uuid: the same date comes again with newer figures
+# and replaces the stored day.
+DAY_TYPES = {"daily_totals", "screen_time", "activity_rings"}
 TIME_FIELDS = ("time", "end_time", "session_end_time")
 
 READY = threading.Event()

@@ -113,6 +113,73 @@ def test_two_installs_keep_separate_days(db):
     assert rows == [("phone-a", 1000), ("phone-b", 7000)]
 
 
+def rings(day, move, **more):
+    return {"date": day, "move_kcal": move, "move_goal_kcal": 500, "exercise_minutes": 20,
+            "exercise_goal_minutes": 30, "stand_hours": 9, "stand_goal_hours": 12, **more}
+
+
+def test_activity_rings_have_no_uuid_and_keep_one_row_per_install_and_date(db):
+    ios = {"source": "healthkit_ios"}
+    # iPhone payloads from older app versions carry no sequence: the build time orders them.
+    post(db, envelope(None, ts="2026-10-04T10:00:00Z", activity_rings=[rings("2026-10-04", 210.5)], **ios))
+    post(db, envelope(None, ts="2026-10-04T18:00:00Z",
+                      activity_rings=[rings("2026-10-03", 512.0), rings("2026-10-04", 431.25)], **ios))
+    late = post(db, envelope(None, ts="2026-10-04T12:00:00Z", activity_rings=[rings("2026-10-04", 300.0)], **ios))
+    assert late == {"stored": 1, "buckets": 0, "deleted": 0, "skipped": 0}
+    assert query(db, "SELECT uuid, day::text, data ->> 'move_kcal' FROM records ORDER BY day") == [
+        ("activity_rings:phone:healthkit_ios::2026-10-03", "2026-10-03", "512.0"),
+        ("activity_rings:phone:healthkit_ios::2026-10-04", "2026-10-04", "431.25")]
+    assert query(db, "SELECT day::text, move_kcal FROM dash.ring_days ORDER BY day") == [
+        ("2026-10-03", 512.0), ("2026-10-04", 431.25)]
+    post(db, envelope(None, ts="2026-10-04T09:00:00Z", activity_rings=[rings("2026-10-04", 90.0)], **ios),
+         install="other")
+    assert query(db, "SELECT install, move_kcal FROM dash.ring_days WHERE day = '2026-10-04' ORDER BY 1") == [
+        ("other", 90.0), ("phone", 431.25)]
+
+
+def test_a_ring_day_without_a_date_is_skipped(db):
+    reply = post(db, envelope(None, source="healthkit_ios",
+                              activity_rings=[{"move_kcal": 100}, {"date": "tomorrow", "move_kcal": 100}]))
+    assert reply["stored"] == 0 and reply["skipped"] == 2
+
+
+def test_new_record_types_are_stored_as_they_arrive(db):
+    span = {"start_time": "2026-11-14T07:00:00Z", "end_time": "2026-11-14T07:10:00Z"}
+    android = {
+        "floors_climbed": [{"floors": 3, **span, "uuid": "f1", "source": "com.fitbit.FitbitMobile"}],
+        "elevation_gained": [{"meters": 42.5, **span, "uuid": "e1"}],
+        "wheelchair_pushes": [{"count": 118, **span, "uuid": "p1"}],
+        "power": [{"watts": 236.5, "time": "2026-11-14T07:02:00Z", "uuid": "pw#1794639720000"}],
+        "cycling_pedaling_cadence": [{"rpm": 86, "time": "2026-11-14T07:02:00Z", "uuid": "cc#1794639720000"}],
+        "steps_cadence": [{"steps_per_minute": 168, "time": "2026-11-14T07:02:00Z", "uuid": "sc#1794639720000"}],
+        "planned_exercise": [{"type": "56", "name": "running", "title": "Tempo run",
+                              "start_time": "2026-11-16T17:30:00Z", "end_time": "2026-11-16T18:15:00Z",
+                              "duration_seconds": 2700, "has_explicit_time": True, "uuid": "pl1",
+                              "blocks": [{"repetitions": 4, "steps": [{"type": "46", "phase": "active"}]}]}],
+    }
+    iphone = {
+        "floors_climbed": [{"floors": 2, **span, "uuid": "F1", "source": "iPhone"}],
+        "time_in_daylight": [{"minutes": 21.5, **span, "uuid": "D1", "source": "Apple Watch"}],
+        "walking_speed": [{"meters_per_second": 1.312, **span, "uuid": "W1", "source": "iPhone"}],
+        "walking_step_length": [{"meters": 0.71, **span, "uuid": "W2", "source": "iPhone"}],
+        "walking_asymmetry": [{"percentage": 2, **span, "uuid": "W3", "source": "iPhone"}],
+        "walking_double_support": [{"percentage": 28.4, **span, "uuid": "W4", "source": "iPhone"}],
+        "walking_steadiness": [{"percentage": 93.1, "classification": "ok", **span, "uuid": "W5"}],
+        "sleeping_wrist_temperature": [{"celsius": 35.92, **span, "uuid": "T1", "source": "Apple Watch"}],
+    }
+    assert post(db, envelope(1, **android), install="pixel")["stored"] == 7
+    assert post(db, envelope(None, source="healthkit_ios", **iphone), install="iphone") == {
+        "stored": 8, "buckets": 0, "deleted": 0, "skipped": 0}
+    stored = dict(query(db, "SELECT type, count(*)::int FROM records GROUP BY type"))
+    assert stored == {**{key: 1 for key in android | iphone}, "floors_climbed": 2}
+    plan = query(db, "SELECT start_ts, ts, data -> 'blocks' -> 0 ->> 'repetitions' FROM records"
+                     " WHERE type = 'planned_exercise'")[0]
+    assert (plan[1] - plan[0]).total_seconds() == 2700 and plan[2] == "4"
+    # A power record's samples go with their record when it is deleted, like heart rate.
+    post(db, envelope(2, deleted_records=[{"type": "power", "uuid": "pw"}]), install="pixel")
+    assert query(db, "SELECT count(*) FROM records WHERE type = 'power'") == [(0,)]
+
+
 # ------------------------------------------------------------------ deletions
 
 def test_delete_exact_uuid(db):

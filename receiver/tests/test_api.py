@@ -226,7 +226,9 @@ def test_catalog_maps_stored_types_to_what_reads_them(base):
                                  "read": True}
     assert types["screen_time"]["payload_source"] == "screen_time" and types["screen_time"]["sources"] == []
     reads = phone["reads"]
-    assert reads["days"] == list(queries.DAY_FIELDS)
+    # Floors, elevation, pushes and daylight need their own type on the phone as well.
+    assert reads["days"] == [f for f in queries.DAY_FIELDS if f not in queries.TOTALS_NEED]
+    assert reads["rings"] is None and not set(queries.TOTALS_NEED) & set(reads["metrics"])
     assert reads["sleep"] == ["2026-10-04", "2026-10-04"] and reads["workouts"] == ["2026-10-03", "2026-10-03"]
     assert reads["screen_time"] == ["2026-10-04", "2026-10-04"]
     assert reads["metrics"]["steps"] == ["2026-10-03", "2026-10-04"]
@@ -243,6 +245,91 @@ def test_catalog_knows_every_metric_and_day_field(base):
     assert set(queries.METRIC_TYPES) == set(queries.METRICS)
     _, body, _ = get(base, "/api/days?from=2026-10-04&to=2026-10-04&phone=phone")
     assert set(body["rows"][0]) - {"day", "phone", "complete"} == set(queries.DAY_FIELDS)
+
+
+def seed_new_types(dsn):
+    """An Android phone with floors, elevation and pushes; an iPhone with rings, daylight and its walk."""
+    span = {"start_time": "2026-11-14T07:00:00Z", "end_time": "2026-11-14T07:10:00Z"}
+    post(dsn, envelope(1, daily_totals=[{"date": "2026-11-14", "steps": 9874, "floors_climbed": 14.5,
+                                         "elevation_gained_meters": 131.4, "wheelchair_pushes": 1180}],
+                       floors_climbed=[{"floors": 3, **span, "uuid": "f1", "source": "watch"}],
+                       elevation_gained=[{"meters": 42.5, **span, "uuid": "e1", "source": "watch"}],
+                       wheelchair_pushes=[{"bucket_start": "2026-11-14T07:00:00Z", "bucket_end": "2026-11-14T08:00:00Z",
+                                           "sample_count": 4, "total": 118.0, "complete": True}]), install="pixel")
+    post(dsn, envelope(None, source="healthkit_ios",
+                       daily_totals=[{"date": "2026-11-14", "steps": 8421, "floors_climbed": 14,
+                                      "time_in_daylight_minutes": 73.6}],
+                       activity_rings=[
+                           {"date": "2026-11-13", "move_kcal": 520.25, "move_goal_kcal": 500, "exercise_minutes": 12,
+                            "exercise_goal_minutes": 30, "stand_hours": 12, "stand_goal_hours": 12},
+                           {"date": "2026-11-14", "move_kcal": 412.3, "move_goal_kcal": 500, "paused": True}],
+                       floors_climbed=[{"floors": 2, **span, "uuid": "F1", "source": "iPhone"}],
+                       time_in_daylight=[{"minutes": 21.5, **span, "uuid": "D1", "source": "Apple Watch"}],
+                       walking_speed=[{"meters_per_second": 1.312, **span, "uuid": "W1", "source": "iPhone"}],
+                       sleeping_wrist_temperature=[{"celsius": 35.92, "start_time": "2026-11-13T22:40:00Z",
+                                                    "end_time": "2026-11-14T06:30:00Z", "uuid": "T1",
+                                                    "source": "Apple Watch"}]), install="iphone")
+
+
+def test_days_carry_floors_elevation_pushes_and_daylight(make_db, make_api):
+    dsn = make_db("Europe/Amsterdam")
+    seed_new_types(dsn)
+    _, body, _ = get(make_api(dsn), "/api/days?from=2026-11-14&to=2026-11-14")
+    rows = {r["phone"]: r for r in body["rows"]}
+    assert [rows["pixel"][k] for k in queries.TOTALS_NEED] == [14.5, 131.4, 1180, None]
+    assert [rows["iphone"][k] for k in queries.TOTALS_NEED] == [14.0, None, None, 73.6]
+
+
+def test_rings(make_db, make_api):
+    dsn = make_db("Europe/Amsterdam")
+    seed_new_types(dsn)
+    base = make_api(dsn)
+    status, body, _ = get(base, "/api/rings?from=2026-11-01&to=2026-11-30")
+    assert status == 200 and body["truncated"] is False and body["phone"] is None
+    assert body["rows"] == [
+        {"day": "2026-11-13", "phone": "iphone", "move_kcal": 520.25, "move_goal_kcal": 500.0, "move_min": None,
+         "move_goal_min": None, "exercise_min": 12.0, "exercise_goal_min": 30.0, "stand_h": 12.0,
+         "stand_goal_h": 12.0, "paused": False, "complete": True},
+        {"day": "2026-11-14", "phone": "iphone", "move_kcal": 412.3, "move_goal_kcal": 500.0, "move_min": None,
+         "move_goal_min": None, "exercise_min": None, "exercise_goal_min": None, "stand_h": None,
+         "stand_goal_h": None, "paused": True, "complete": True}]
+    assert get(base, "/api/rings?from=2026-11-01&to=2026-11-30&phone=pixel")[1]["rows"] == []
+    assert get(base, "/api/rings?phone=nobody")[0] == 404 and get(base, "/api/rings?date=2026-11-14")[0] == 400
+
+
+def test_new_metrics_as_series_and_in_the_catalog(make_db, make_api):
+    dsn = make_db("Europe/Amsterdam")
+    seed_new_types(dsn)
+    base = make_api(dsn)
+
+    def series(metric):
+        _, body, _ = get(base, f"/api/series?metric={metric}&from=2026-11-01&to=2026-11-30")
+        return body["unit"], [(r["phone"], r["day"], r["value"]) for r in body["rows"]]
+    assert series("floors") == ("floors", [("iphone", "2026-11-14", 14.0), ("pixel", "2026-11-14", 14.5)])
+    assert series("elevation_m") == ("m", [("pixel", "2026-11-14", 131.4)])
+    assert series("wheelchair_pushes") == ("pushes", [("pixel", "2026-11-14", 1180.0)])
+    assert series("daylight_min") == ("min", [("iphone", "2026-11-14", 73.6)])
+    assert series("move_kcal") == ("kcal", [("iphone", "2026-11-13", 520.25), ("iphone", "2026-11-14", 412.3)])
+    assert series("ring_exercise_min") == ("min", [("iphone", "2026-11-13", 12.0)])
+    assert series("stand_h") == ("h", [("iphone", "2026-11-13", 12.0)])
+    assert series("walking_speed") == ("m/s", [("iphone", "2026-11-14", 1.31)])
+    assert series("wrist_temperature") == ("°C", [("iphone", "2026-11-14", 35.92)])
+
+    _, body, _ = get(base, "/api/catalog")
+    phones = {p["phone"]: p for p in body["phones"]}
+    pixel, iphone = phones["pixel"]["reads"], phones["iphone"]["reads"]
+    assert pixel["days"][-3:] == ["floors", "elevation_m", "wheelchair_pushes"] and pixel["rings"] is None
+    assert iphone["days"][-2:] == ["floors", "daylight_min"] and iphone["rings"] == ["2026-11-13", "2026-11-14"]
+    new = set(queries.TOTALS_NEED) | {"move_kcal", "ring_exercise_min", "stand_h", "wrist_temperature"} \
+        | {m for m in queries.METRICS if m.startswith("walking_")}
+    # Pushes arrived per time window: the type is on, so the day's total counts.
+    assert set(pixel["metrics"]) & new == {"floors", "elevation_m", "wheelchair_pushes"}
+    assert set(iphone["metrics"]) & new == {"floors", "daylight_min", "move_kcal", "ring_exercise_min", "stand_h",
+                                            "wrist_temperature", "walking_speed"}
+    read = {t["type"]: t["read"] for t in phones["iphone"]["types"]}
+    # The day's floors and daylight come from daily_totals, like steps: their records are not read.
+    assert read == {"activity_rings": True, "daily_totals": True, "floors_climbed": False,
+                    "sleeping_wrist_temperature": True, "time_in_daylight": False, "walking_speed": True}
 
 
 def test_catalog_keeps_hrv_measures_apart_and_flags_unread_types(make_db, make_api):
@@ -328,6 +415,7 @@ def test_catalog_and_sync_cap_their_rows(base, monkeypatch):
     ("/api/trend?metric=steps&days=400", 400),
     ("/api/trend?metric=steps&days=x", 400),
     ("/api/screen-time?date=2026-10", 400),
+    ("/api/rings?from=2026-10-05&to=2026-10-01", 400),
     ("/api/phones?x=1", 400),
     ("/api/catalog?phone=nobody", 404),
     ("/api/catalog?from=2026-10-01", 400),

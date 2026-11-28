@@ -1,13 +1,13 @@
 # Read-only API
 
-The receiver can answer questions as well as take payloads. With `API_TOKEN` set, it serves a small read-only JSON API under `/api/` on its own port: the phones, totals per day, nights, workouts, screen time, one metric as a series, a trend, what each phone has stored, and when each kind of data last arrived. It's meant for a script, a home automation, a spreadsheet or a widget of your own. The [MCP server](mcp.md) uses the same queries for a model.
+The receiver can answer questions as well as take payloads. With `API_TOKEN` set, it serves a small read-only JSON API under `/api/` on its own port: the phones, totals per day, nights, workouts, an iPhone's Activity rings, screen time, one metric as a series, a trend, what each phone has stored, and when each kind of data last arrived. It's meant for a script, a home automation, a spreadsheet or a widget of your own. The [MCP server](mcp.md) uses the same queries for a model.
 
 ## Contents
 
 - [Switch it on](#switch-it-on)
 - [How it reads](#how-it-reads)
 - [Conventions](#conventions)
-- [Endpoints](#endpoints): [`/api/phones`](#get-apiphones), [`/api/days`](#get-apidays), [`/api/sleep`](#get-apisleep), [`/api/workouts`](#get-apiworkouts), [`/api/screen-time`](#get-apiscreen-time), [`/api/series`](#get-apiseries), [`/api/trend`](#get-apitrend), [`/api/catalog`](#get-apicatalog), [`/api/sync`](#get-apisync)
+- [Endpoints](#endpoints): [`/api/phones`](#get-apiphones), [`/api/days`](#get-apidays), [`/api/sleep`](#get-apisleep), [`/api/workouts`](#get-apiworkouts), [`/api/rings`](#get-apirings), [`/api/screen-time`](#get-apiscreen-time), [`/api/series`](#get-apiseries), [`/api/trend`](#get-apitrend), [`/api/catalog`](#get-apicatalog), [`/api/sync`](#get-apisync)
 - [Metrics](#metrics)
 - [Errors](#errors)
 - [Limits](#limits)
@@ -88,6 +88,7 @@ Parameters: `from`, `to`, `phone`. One row per phone and day, joined from severa
 | `screen_min` | minutes | `dash.screen_days`, all apps (Android only) |
 | `resting_hr` | bpm | `dash.measurement_days`, resting heart rate as the watch reports it |
 | `weight_kg` | kg | `dash.weight_days`, the first weighing of the day |
+| `floors`, `elevation_m`, `wheelchair_pushes`, `daylight_min` | floors, meters, pushes, minutes | `dash.activity_days`: the phone's daily totals. Elevation and pushes come from Android only, daylight from an iPhone with an Apple Watch |
 
 ```bash
 curl -H "Authorization: Bearer $API_TOKEN" \
@@ -100,10 +101,12 @@ curl -H "Authorization: Bearer $API_TOKEN" \
   "rows": [
     {"day": "2026-10-14", "phone": "demo-android", "steps": 8636, "distance_km": 6.39, "active_kcal": 409.2,
      "total_kcal": 2099.2, "sleep_h": 6.74, "in_bed_h": 6.74, "exercise_min": null, "workouts": null,
-     "screen_min": 232, "resting_hr": 58.0, "weight_kg": 77.8, "complete": true},
+     "screen_min": 232, "resting_hr": 58.0, "weight_kg": 77.8, "floors": 12.0, "elevation_m": 43.4,
+     "wheelchair_pushes": null, "daylight_min": null, "complete": true},
     {"day": "2026-10-15", "phone": "demo-android", "steps": 9804, "distance_km": 7.25, "active_kcal": 469.9,
      "total_kcal": 2159.9, "sleep_h": 6.42, "in_bed_h": 6.55, "exercise_min": 58.0, "workouts": 1,
-     "screen_min": 204, "resting_hr": 53.0, "weight_kg": null, "complete": true}
+     "screen_min": 204, "resting_hr": 53.0, "weight_kg": null, "floors": 9.0, "elevation_m": 31.8,
+     "wheelchair_pushes": null, "daylight_min": null, "complete": true}
   ],
   "truncated": false
 }
@@ -151,6 +154,30 @@ curl -H "Authorization: Bearer $API_TOKEN" "http://localhost:8080/api/workouts?f
     {"day": "2026-10-15", "phone": "demo-android", "start_time": "2026-10-15T18:17:00+02:00",
      "end_time": "2026-10-15T19:15:00+02:00", "activity": "biking", "minutes": 58.0, "active_kcal": 464.0, "distance_km": 18.56,
      "source_app": "com.garmin.android.apps.connectmobile"}
+  ],
+  "truncated": false
+}
+```
+
+### `GET /api/rings`
+
+Parameters: `from`, `to`, `phone`. The Activity rings of an iPhone, one row per phone and day from [`dash.ring_days`](views.md#dashring_days), each ring with its progress and its goal: `move_kcal` and `move_goal_kcal`, `exercise_min` and `exercise_goal_min`, `stand_h` and `stand_goal_h` (hours with at least a minute of standing), `paused` and `complete`. A ring is closed when its progress reaches its goal. A Watch set up for a child counts Move in minutes, in `move_min` and `move_goal_min`. A ring without a goal or progress is `null`: an iPhone without an Apple Watch has a Move ring only. Android phones have no rings.
+
+```bash
+curl -H "Authorization: Bearer $API_TOKEN" \
+  "http://localhost:8080/api/rings?from=2026-11-25&to=2026-11-26&phone=demo-iphone"
+```
+
+```json
+{
+  "timezone": "Europe/Amsterdam", "from": "2026-11-25", "to": "2026-11-26", "phone": "demo-iphone",
+  "rows": [
+    {"day": "2026-11-25", "phone": "demo-iphone", "move_kcal": 437.0, "move_goal_kcal": 480.0, "move_min": null,
+     "move_goal_min": null, "exercise_min": 10.0, "exercise_goal_min": 30.0, "stand_h": 10.0, "stand_goal_h": 12.0,
+     "paused": false, "complete": true},
+    {"day": "2026-11-26", "phone": "demo-iphone", "move_kcal": 453.9, "move_goal_kcal": 480.0, "move_min": null,
+     "move_goal_min": null, "exercise_min": 60.0, "exercise_goal_min": 30.0, "stand_h": 14.0, "stand_goal_h": 12.0,
+     "paused": false, "complete": true}
   ],
   "truncated": false
 }
@@ -235,9 +262,9 @@ Parameters: `phone`. What each phone has stored, from [`dash.data_types`](views.
 
 - `platforms`, as in `/api/phones`.
 - `types`: one entry per type of data (the payload key) and payload source, with its `records`, its `windows` (series the phone sends per time window), the apps that wrote it (`sources`), its `first_day` and `last_day`, and `read`: false when no endpoint reads it. The dashboards still show it.
-- `reads`: what has data. `days` lists the fields of `/api/days` that have a source; `sleep`, `workouts` and `screen_time` are the first and last day of `/api/sleep`, `/api/workouts` and `/api/screen-time`, or `null`; `metrics` gives every [metric](#metrics) with data and its first and last day.
+- `reads`: what has data. `days` lists the fields of `/api/days` that have a source; `sleep`, `workouts`, `rings` and `screen_time` are the first and last day of `/api/sleep`, `/api/workouts`, `/api/rings` and `/api/screen-time`, or `null`; `metrics` gives every [metric](#metrics) with data and its first and last day.
 
-A metric has data when the payload key it reads is stored as records. Windows count only for heart rate, the one series the views read per window. HRV counts only from the platform that measures it that way: `hrv_rmssd` from Android, `hrv_sdnn` from an iPhone. A metric that reads two keys (`sleep_hr_low`, sleep and heart rate) has the days both cover.
+A metric has data when the payload key it reads is stored as records. Windows count only for heart rate, the one series the views read per window. HRV counts only from the platform that measures it that way: `hrv_rmssd` from Android, `hrv_sdnn` from an iPhone. A metric that reads two keys (`sleep_hr_low`, sleep and heart rate) has the days both cover. Floors, elevation, pushes and daylight come from `daily_totals`, which carries them only while their type is switched on in the app, so the field and the metric have data when that type's own key (`floors_climbed`, `elevation_gained`, `wheelchair_pushes`, `time_in_daylight`) is stored as well, as records or as windows; that key itself stays `read: false`, like raw steps.
 
 ```bash
 curl -H "Authorization: Bearer $API_TOKEN" "http://localhost:8080/api/catalog?phone=demo-android"
@@ -260,9 +287,9 @@ curl -H "Authorization: Bearer $API_TOKEN" "http://localhost:8080/api/catalog?ph
      ],
      "reads": {
        "days": ["steps", "distance_km", "active_kcal", "total_kcal", "sleep_h", "in_bed_h", "exercise_min",
-                "workouts", "screen_min", "resting_hr", "weight_kg"],
+                "workouts", "screen_min", "resting_hr", "weight_kg", "floors", "elevation_m"],
        "sleep": ["2026-08-19", "2026-10-16"], "workouts": ["2026-08-20", "2026-10-15"],
-       "screen_time": ["2026-08-13", "2026-10-17"],
+       "rings": null, "screen_time": ["2026-08-13", "2026-10-17"],
        "metrics": {"steps": ["2026-08-19", "2026-10-16"], "hrv_rmssd": ["2026-08-19", "2026-10-16"],
                    "vo2_max": ["2026-08-23", "2026-10-11"], "screen_min": ["2026-08-13", "2026-10-17"]}
      }}
@@ -271,7 +298,7 @@ curl -H "Authorization: Bearer $API_TOKEN" "http://localhost:8080/api/catalog?ph
 }
 ```
 
-(The example shows three of the 15 types and four of the 21 metrics.)
+(The example shows three of the 17 types and four of the 23 metrics.)
 
 ### `GET /api/sync`
 
@@ -324,7 +351,7 @@ curl -H "Authorization: Bearer $API_TOKEN" "http://localhost:8080/api/sync?phone
 }
 ```
 
-(The example shows two of the 15 types and two of the 16 pairs of type and app.)
+(The example shows two of the 17 types and two of the 18 pairs of type and app.)
 
 ## Metrics
 
@@ -336,6 +363,13 @@ curl -H "Authorization: Bearer $API_TOKEN" "http://localhost:8080/api/sync?phone
 | `distance_km` | km | Distance | `activity_days` |
 | `active_kcal` | kcal | Active energy | `activity_days` |
 | `total_kcal` | kcal | Total energy | `activity_days` |
+| `floors` | floors | Floors climbed | `activity_days` |
+| `elevation_m` | m | Elevation gained (Android) | `activity_days` |
+| `wheelchair_pushes` | pushes | Wheelchair pushes (Android) | `activity_days` |
+| `daylight_min` | min | Time in daylight (iPhone with an Apple Watch) | `activity_days` |
+| `move_kcal` | kcal | Move ring: active energy (iPhone) | `ring_days` |
+| `ring_exercise_min` | min | Exercise ring: minutes of brisk activity (iPhone) | `ring_days` |
+| `stand_h` | h | Stand ring: hours with a minute of standing (iPhone) | `ring_days` |
 | `exercise_min` | min | Workout minutes | `workouts` |
 | `sleep_h` | h | Hours asleep, on the wake date | `sleep_main` |
 | `in_bed_h` | h | Hours in bed | `sleep_main` |
@@ -354,9 +388,15 @@ curl -H "Authorization: Bearer $API_TOKEN" "http://localhost:8080/api/sync?phone
 | `systolic` | mmHg | Blood pressure, systolic | `measurement_days` |
 | `diastolic` | mmHg | Blood pressure, diastolic | `measurement_days` |
 | `blood_glucose` | mmol/L | Blood glucose | `measurement_days` |
+| `wrist_temperature` | °C | Wrist temperature during sleep, on the wake date (iPhone) | `measurement_days` |
+| `walking_speed` | m/s | Walking speed (iPhone) | `measurement_days` |
+| `walking_step_length` | m | Walking step length (iPhone) | `measurement_days` |
+| `walking_asymmetry` | % | Share of a walk with uneven steps (iPhone) | `measurement_days` |
+| `walking_double_support` | % | Share of a walk with both feet on the ground (iPhone) | `measurement_days` |
+| `walking_steadiness` | % | Walking steadiness score, 0 to 100 (iPhone) | `measurement_days` |
 | `screen_min` | min | Screen time, all apps (Android only) | `screen_days` |
 
-The measurements are the mean of the day's readings. RMSSD and SDNN are different measures of heart rate variability, so they're two metrics and never averaged together.
+The measurements are the mean of the day's readings. `exercise_min` is the minutes of recorded workouts; `ring_exercise_min` is what Apple Health counts toward the Exercise ring, with or without a workout. RMSSD and SDNN are different measures of heart rate variability, so they're two metrics and never averaged together.
 
 ## Errors
 
