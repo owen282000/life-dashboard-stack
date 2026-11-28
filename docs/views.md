@@ -340,6 +340,8 @@ Every exercise session. A watch and a phone app often both record the same worko
 | `type_code` | text | `type` as sent: a Health Connect number such as `56`, or an iPhone name such as `running` |
 | `activity` | text | The Health Connect number turned into a name through `exercise_types`; iPhone names stay as they are; an unknown number becomes `other` |
 | `minutes` | double precision | `duration_seconds` in minutes, pauses included |
+| `active_kcal` | double precision | Active energy of the session, from `kcal`; NULL when the app or the workout has none |
+| `distance_m` | double precision | Distance of the session in meters, from `meters`; NULL when the app or the workout has none |
 
 ### `dash.exercise_types`
 

@@ -4,6 +4,10 @@ Every release of the Life Dashboard Stack and what changed in it. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- Calories and distance per workout. The apps can send `kcal` (active energy) and `meters` (distance) with an `exercise` session; `dash.workouts` shows them as `active_kcal` and `distance_m`, and `/api/workouts` and the MCP tool `workouts` return `active_kcal` and `distance_km`, with both totals in the tool's summary. In the Activity dashboard the Workouts table has a Calories and a Distance column, and two new panels, Workout calories per week and Workout distance per week, show both by activity. A workout without the fields, and every workout stored before, has them empty; nothing else changes, and the views pick the columns up at the next start.
+
 ### Changed
 
 - The pairing page, the pairing code in the terminal and `install.sh` call the app Life Dashboard, the name the apps now use themselves. The README gives the store prices.

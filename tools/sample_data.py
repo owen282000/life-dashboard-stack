@@ -134,6 +134,9 @@ class Person:
 # ------------------------------------------------------------------ Health records
 
 HC_WORKOUT = {"running": "56", "walking": "79", "biking": "8", "strength": "70"}
+# Active kcal and meters per minute of a workout; strength training has no distance.
+WORKOUT_KCAL = {"running": 11, "walking": 5, "biking": 8, "strength": 6}
+WORKOUT_METERS = {"running": 165, "walking": 90, "biking": 320}
 IOS_WORKOUT = {"running": "running", "walking": "walking", "biking": "cycling",
                "strength": "traditional_strength_training"}
 
@@ -240,10 +243,13 @@ def health_records(person, days):
 
         if workout and workout[1] + timedelta(minutes=workout[2]) <= NOW:
             kind, w_start, minutes = workout
-            out["exercise"].append({"type": (IOS_WORKOUT if ios else HC_WORKOUT)[kind],
-                                    "start_time": iso(w_start), "end_time": iso(w_start + timedelta(minutes=minutes)),
-                                    "duration_seconds": minutes * 60,
-                                    "uuid": stable_uuid(person.seed, "exercise", d, upper=ios), "source": watch})
+            session = {"type": (IOS_WORKOUT if ios else HC_WORKOUT)[kind],
+                       "start_time": iso(w_start), "end_time": iso(w_start + timedelta(minutes=minutes)),
+                       "duration_seconds": minutes * 60, "kcal": float(minutes * WORKOUT_KCAL[kind]),
+                       "uuid": stable_uuid(person.seed, "exercise", d, upper=ios), "source": watch}
+            if kind in WORKOUT_METERS:
+                session["meters"] = float(minutes * WORKOUT_METERS[kind])
+            out["exercise"].append(session)
 
         # Weigh-ins four mornings a week, with body fat from the same scale.
         weigh = local_dt(d, 7, 55) if d.weekday() < 5 else local_dt(d, 9, 40)

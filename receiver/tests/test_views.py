@@ -185,6 +185,30 @@ def test_ios_workout_names_are_kept(db):
     assert query(db, "SELECT activity, minutes FROM dash.workouts") == [("downhill_skiing", 60.0)]
 
 
+def test_workout_energy_and_distance_are_optional(db):
+    def ex(uuid, start, end, **extra):
+        return {"type": "56", "start_time": start, "end_time": end, "duration_seconds": 1800,
+                "uuid": uuid, "source": "watch", **extra}
+    post(db, envelope(1, exercise=[
+        ex("a", "2026-10-04T07:00:00Z", "2026-10-04T07:30:00Z", kcal=312.5, meters=5230.0),
+        ex("b", "2026-10-04T09:00:00Z", "2026-10-04T09:30:00Z", kcal=140),
+        ex("c", "2026-10-04T11:00:00Z", "2026-10-04T11:30:00Z"),
+        # Anything but a number is left out, like a missing field.
+        ex("d", "2026-10-04T13:00:00Z", "2026-10-04T13:30:00Z", kcal="312", meters=None),
+    ]))
+    rows = query(db, "SELECT minutes, active_kcal, distance_m FROM dash.workouts ORDER BY time")
+    assert rows == [(30.0, 312.5, 5230.0), (30.0, 140.0, None), (30.0, None, None), (30.0, None, None)]
+
+
+def test_a_resent_workout_gains_its_energy_and_distance(db):
+    old = {"type": "56", "start_time": "2026-10-04T07:00:00Z", "end_time": "2026-10-04T07:45:00Z",
+           "duration_seconds": 2700, "uuid": "e", "source": "w"}
+    post(db, envelope(1, exercise=[old]))
+    assert query(db, "SELECT active_kcal, distance_m FROM dash.workouts") == [(None, None)]
+    post(db, envelope(2, exercise=[{**old, "kcal": 480.0, "meters": 7400.0}]))
+    assert query(db, "SELECT minutes, active_kcal, distance_m FROM dash.workouts") == [(45.0, 480.0, 7400.0)]
+
+
 def test_steps_hourly_takes_the_max_across_sources(db):
     post(db, envelope(1, steps=[
         {"count": 1000, "start_time": "2026-10-04T08:00:00Z", "end_time": "2026-10-04T09:00:00Z", "uuid": "a", "source": "watch"},

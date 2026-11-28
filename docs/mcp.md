@@ -32,7 +32,7 @@ Every tool returns a one-line summary for the model, then the data as compact JS
 | `sync_status` | `phone` (optional) | When each phone last sent a payload, per platform, and per type and writing app when the newest record arrived, how regularly it usually does, and whether it went quiet. |
 | `daily_summary` | `from_date`, `to_date`, `phone` (optional) | One row per phone and day: steps, distance, calories, sleep, exercise minutes and workouts, screen time, resting heart rate and weight. At most 92 days and 200 rows. |
 | `sleep_nights` | `from_date`, `to_date`, `phone` (optional) | One night per phone: bedtime, wake time, hours asleep and in bed, deep, light, REM and awake, and the overnight low heart rate. At most 92 days. |
-| `workouts` | `from_date`, `to_date`, `phone` (optional) | Every workout with its activity, start, end and minutes. At most 92 days and 100 workouts. |
+| `workouts` | `from_date`, `to_date`, `phone` (optional) | Every workout with its activity, start, end and minutes, and its active calories and distance when the app sent them. At most 92 days and 100 workouts. |
 | `trend` | `metric`, `days` (7 to 365, default 28), `phone` (optional) | One metric over the last `days` complete days against the same number of days before: mean, lowest and highest day, days with data, and the change in percent. The metrics are those of [the API](api.md#metrics). |
 | `screen_time` | `date`, `phone` (optional) | Screen time on one day per phone, with the top 10 apps. Android only. |
 

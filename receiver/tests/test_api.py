@@ -160,7 +160,20 @@ def test_sleep_workouts_in_local_time(base):
     _, body, _ = get(base, "/api/workouts?from=2026-10-03&to=2026-10-03&phone=phone")
     assert body["rows"] == [{"day": "2026-10-03", "phone": "phone", "start_time": "2026-10-03T18:00:00+02:00",
                              "end_time": "2026-10-03T18:45:00+02:00", "activity": "running",
-                             "minutes": 45.0, "source_app": "watch"}]
+                             "minutes": 45.0, "active_kcal": None, "distance_km": None,
+                             "source_app": "watch"}]
+
+
+def test_workouts_with_energy_and_distance(make_db, make_api):
+    dsn = make_db("Europe/Amsterdam")
+    post(dsn, envelope(1, exercise=[
+        {"type": 56, "start_time": "2026-10-03T16:00:00Z", "end_time": "2026-10-03T16:45:00Z",
+         "duration_seconds": 2700, "uuid": "x1", "source": "watch", "kcal": 480.5, "meters": 7400.0},
+        {"type": 70, "start_time": "2026-10-03T18:00:00Z", "end_time": "2026-10-03T18:30:00Z",
+         "duration_seconds": 1800, "uuid": "x2", "source": "watch", "kcal": 190}]))
+    _, body, _ = get(make_api(dsn), "/api/workouts?from=2026-10-03&to=2026-10-03")
+    assert [(r["activity"], r["minutes"], r["active_kcal"], r["distance_km"]) for r in body["rows"]] == [
+        ("running", 45.0, 480.5, 7.4), ("strength_training", 30.0, 190.0, None)]
 
 
 def test_screen_time(base):

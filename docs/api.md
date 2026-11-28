@@ -135,7 +135,7 @@ curl -H "Authorization: Bearer $API_TOKEN" \
 
 ### `GET /api/workouts`
 
-Parameters: `from`, `to`, `phone`. Every workout from `dash.workouts`, in order of its start: `day`, `start_time`, `end_time`, `activity`, `minutes` and `source_app`. A workout that a watch and a phone app both recorded is listed once.
+Parameters: `from`, `to`, `phone`. Every workout from `dash.workouts`, in order of its start: `day`, `start_time`, `end_time`, `activity`, `minutes`, `active_kcal`, `distance_km` and `source_app`. `active_kcal` and `distance_km` are the session's own active energy and distance; they are `null` for a workout without them and for workouts stored before the apps sent them. A workout that a watch and a phone app both recorded is listed once.
 
 ```bash
 curl -H "Authorization: Bearer $API_TOKEN" "http://localhost:8080/api/workouts?from=2026-10-15&to=2026-10-15"
@@ -146,9 +146,10 @@ curl -H "Authorization: Bearer $API_TOKEN" "http://localhost:8080/api/workouts?f
   "timezone": "Europe/Amsterdam", "from": "2026-10-15", "to": "2026-10-15", "phone": null,
   "rows": [
     {"day": "2026-10-15", "phone": "demo-iphone", "start_time": "2026-10-15T18:05:00+02:00",
-     "end_time": "2026-10-15T18:57:00+02:00", "activity": "cycling", "minutes": 52.0, "source_app": "Apple Watch"},
+     "end_time": "2026-10-15T18:57:00+02:00", "activity": "cycling", "minutes": 52.0,
+     "active_kcal": 416.0, "distance_km": 16.64, "source_app": "Apple Watch"},
     {"day": "2026-10-15", "phone": "demo-android", "start_time": "2026-10-15T18:17:00+02:00",
-     "end_time": "2026-10-15T19:15:00+02:00", "activity": "biking", "minutes": 58.0,
+     "end_time": "2026-10-15T19:15:00+02:00", "activity": "biking", "minutes": 58.0, "active_kcal": 464.0, "distance_km": 18.56,
      "source_app": "com.garmin.android.apps.connectmobile"}
   ],
   "truncated": false

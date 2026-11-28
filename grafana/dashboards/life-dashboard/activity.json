@@ -860,7 +860,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "lifedash-postgres"
       },
-      "description": "Every workout in the range, newest first, with the app that recorded it (dash.workouts). Activity codes the stack doesn't know show as Other.",
+      "description": "Every workout in the range, newest first, with the app that recorded it (dash.workouts). Calories are the active calories of the workout; they and the distance stay empty when the app or the workout has none. Activity codes the stack doesn't know show as Other.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -920,6 +920,46 @@
                 "value": 90
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calories"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: kcal"
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              },
+              {
+                "id": "noValue",
+                "value": ""
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Distance"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: km"
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              },
+              {
+                "id": "noValue",
+                "value": ""
+              }
+            ]
           }
         ]
       },
@@ -945,7 +985,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT time AS \"Start\",\n       initcap(replace(activity, '_', ' ')) AS \"Activity\",\n       round(minutes) AS \"Minutes\",\n       source_app AS \"App\"\nFROM dash.workouts\nWHERE install IN (${install:sqlstring}) AND $__timeFilter(time)\nORDER BY time DESC\nLIMIT 500",
+          "rawSql": "SELECT time AS \"Start\",\n       initcap(replace(activity, '_', ' ')) AS \"Activity\",\n       round(minutes) AS \"Minutes\",\n       round(active_kcal) AS \"Calories\",\n       round((distance_m / 1000)::numeric, 2)::float AS \"Distance\",\n       source_app AS \"App\"\nFROM dash.workouts\nWHERE install IN (${install:sqlstring}) AND $__timeFilter(time)\nORDER BY time DESC\nLIMIT 500",
           "refId": "A"
         }
       ],
@@ -957,6 +997,324 @@
         "w": 12,
         "x": 12,
         "y": 12
+      }
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "lifedash-postgres"
+      },
+      "description": "Active calories of workouts per calendar week by activity, weeks starting on Monday; the current week is still filling (dash.workouts). Only workouts that came with calories count, so weeks from before the app sent it stay empty.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "shades",
+            "fixedColor": "#30B77E"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.7,
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 0,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            },
+            "axisSoftMin": 0
+          },
+          "mappings": [],
+          "noValue": "No workouts with calories yet. Workouts synced by a newer version of the app fill this.",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30B77E",
+                "value": null
+              }
+            ]
+          },
+          "unit": "suffix: kcal",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Walk/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#30B77E"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Run/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#1B7A50"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^(Biking|Cycling)/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#A6E8C8"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/Strength/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B5D96B"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "lifedash-postgres"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT dash.day_start(date_trunc('week', day::timestamp)::date) AS time,\n       initcap(replace(activity, '_', ' ')) AS metric,\n       round(sum(active_kcal)) AS value\nFROM dash.workouts\nWHERE install IN (${install:sqlstring})\n  AND day >= date_trunc('week', dash.local_day($__timeFrom()::timestamptz)::timestamp)::date\n  AND day <= dash.local_day($__timeTo()::timestamptz)\n  AND active_kcal IS NOT NULL\nGROUP BY 1, 2\nORDER BY 1, 2",
+          "refId": "A"
+        }
+      ],
+      "title": "Workout calories per week",
+      "type": "timeseries",
+      "id": 13,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      }
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "lifedash-postgres"
+      },
+      "description": "Distance of workouts per calendar week by activity, weeks starting on Monday; the current week is still filling (dash.workouts). Only workouts that came with a distance count, so weeks from before the app sent it stay empty.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "shades",
+            "fixedColor": "#30B77E"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.7,
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 0,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            },
+            "axisSoftMin": 0
+          },
+          "mappings": [],
+          "noValue": "No workouts with a distance yet. Workouts synced by a newer version of the app fill this.",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#30B77E",
+                "value": null
+              }
+            ]
+          },
+          "unit": "suffix: km",
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Walk/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#30B77E"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Run/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#1B7A50"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^(Biking|Cycling)/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#A6E8C8"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/Strength/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B5D96B"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "lifedash-postgres"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT dash.day_start(date_trunc('week', day::timestamp)::date) AS time,\n       initcap(replace(activity, '_', ' ')) AS metric,\n       round((sum(distance_m) / 1000)::numeric, 1)::float AS value\nFROM dash.workouts\nWHERE install IN (${install:sqlstring})\n  AND day >= date_trunc('week', dash.local_day($__timeFrom()::timestamptz)::timestamp)::date\n  AND day <= dash.local_day($__timeTo()::timestamptz)\n  AND distance_m IS NOT NULL\nGROUP BY 1, 2\nORDER BY 1, 2",
+          "refId": "A"
+        }
+      ],
+      "title": "Workout distance per week",
+      "type": "timeseries",
+      "id": 14,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 20
       }
     },
     {
@@ -1045,7 +1403,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 20
+        "y": 28
       }
     },
     {
@@ -1143,7 +1501,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 28
+        "y": 36
       }
     },
     {
@@ -1257,7 +1615,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 28
+        "y": 36
       }
     }
   ],

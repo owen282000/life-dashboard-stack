@@ -300,7 +300,8 @@ class Reader:
     def workouts(self, start: date, end: date, phone: str | None, limit: int) -> tuple[list[dict], bool]:
         rows = self._all(
             f"""
-            SELECT day, install AS phone, "time" AS start_time, end_time, activity, minutes, source_app
+            SELECT day, install AS phone, "time" AS start_time, end_time, activity, minutes,
+                   active_kcal, distance_m / 1000 AS distance_km, source_app
             FROM dash.workouts WHERE {_WHERE}
             ORDER BY "time", install
             LIMIT %(limit)s

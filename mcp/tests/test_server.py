@@ -107,6 +107,39 @@ def test_sleep_nights_and_workouts(sample_dsn):
     data = ok(result)
     assert data["rows"] and all(r["phone"] == "demo-iphone" for r in data["rows"])
     assert "workouts" in result.content[0].text
+    # The sample sessions carry kcal, and meters unless it is strength training.
+    assert all(r["active_kcal"] > 0 for r in data["rows"])
+    assert all((r["distance_km"] is None) == (r["activity"] == "traditional_strength_training")
+               for r in data["rows"])
+    assert any(r["distance_km"] for r in data["rows"])
+    assert " active kcal, " in result.content[0].text and " km: " in result.content[0].text
+
+
+@pytest.fixture
+def plain_workout_dsn(server_url, monkeypatch):
+    """A phone whose app sends workouts without kcal and meters."""
+    name = f"t_mcp_{uuid.uuid4().hex[:10]}"
+    with psycopg.connect(server_url, autocommit=True) as conn:
+        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    owner = server_url.rsplit("/", 1)[0] + "/" + name
+    receiver.setup_database(owner, "UTC", receiver_conftest.RO_PASSWORD)
+    body = {"timestamp": "2026-10-04T08:00:00Z", "app_version": "1.23.0", "source": "health_connect",
+            "sequence": 1, "exercise": [
+                {"type": "56", "start_time": "2026-10-03T16:00:00Z", "end_time": "2026-10-03T16:45:00Z",
+                 "duration_seconds": 2700, "uuid": "x1", "source": "watch"}]}
+    status, _ = receiver.ingest(owner, "pixel", json.dumps(body).encode())
+    assert status == 200
+    monkeypatch.setattr(server, "CONNINFO", api.dsn(owner))
+    yield
+    with psycopg.connect(server_url, autocommit=True) as conn:
+        conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
+def test_workouts_without_energy_and_distance(plain_workout_dsn):
+    result = call("workouts", {"from_date": "2026-10-03", "to_date": "2026-10-03"})
+    row, = ok(result)["rows"]
+    assert (row["minutes"], row["active_kcal"], row["distance_km"]) == (45.0, None, None)
+    assert result.content[0].text == "1 workouts, 45 minutes in total: running 1."
 
 
 def test_trend(sample_dsn):

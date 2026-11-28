@@ -475,7 +475,10 @@ SELECT r.start_ts AS "time",
             WHEN coalesce(r.data ->> 'type', '') = '' THEN 'other'
             ELSE r.data ->> 'type' END AS activity,
        coalesce(dash.num(r.data -> 'duration_seconds'),
-                extract(epoch FROM r.ts - r.start_ts)) / 60 AS minutes
+                extract(epoch FROM r.ts - r.start_ts)) / 60 AS minutes,
+       -- Active energy and distance of the session, from apps that send them; NULL otherwise.
+       dash.num(r.data -> 'kcal') AS active_kcal,
+       dash.num(r.data -> 'meters') AS distance_m
 FROM records r
 LEFT JOIN dash.exercise_types t ON t.code = r.data ->> 'type'
 WHERE r.type = 'exercise'
