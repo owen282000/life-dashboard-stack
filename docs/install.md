@@ -229,7 +229,7 @@ A few choices hold on every dashboard:
 - Days are local days in your `TZ`. A night belongs to the morning you wake up. Today is a running total, so averages and comparisons leave it out, and its tiles say "so far".
 - Steps, distance and calories come from the phone's daily totals, which count a walk once even when a phone and a watch both record it.
 - HRV from an Android watch (RMSSD) and from an Apple Watch (SDNN) are different measures, so they're never mixed or averaged.
-- Goals are dashed lines you can change at the top of the dashboard. Nothing is colored as good or bad, and there are no scores. The only red is the time since the last sync, on the overview and on **Data and sync**, when a phone has sent nothing for 24 hours.
+- Goals are dashed lines you can change at the top of the dashboard; the goals of an iPhone's Activity rings are the ones set on the Watch, as they were on each day. Nothing is colored as good or bad, and there are no scores. The only red is the time since the last sync, on the overview and on **Data and sync**, when a phone has sent nothing for 24 hours.
 - A missing day is a gap, not a zero.
 
 The dashboards are built into the Grafana image, so Grafana won't save changes over them and an upgrade brings the new versions along. To change one, use **Save as** to make a copy; the copy is yours and an upgrade leaves it alone. To change the originals, edit the JSON in `grafana/dashboards/life-dashboard/` and [build from source](operations.md#build-from-source).

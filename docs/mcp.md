@@ -1,6 +1,6 @@
 # Ask your own AI (MCP)
 
-The stack has an optional MCP server, so a model you choose can read your history and answer questions such as "how did my sleep change in the weeks I ran more?". [MCP](https://modelcontextprotocol.io) is the standard way for a model to call tools. This server gives it eight read-only tools on the same queries as the [read-only API](api.md).
+The stack has an optional MCP server, so a model you choose can read your history and answer questions such as "how did my sleep change in the weeks I ran more?". [MCP](https://modelcontextprotocol.io) is the standard way for a model to call tools. This server gives it nine read-only tools on the same queries as the [read-only API](api.md).
 
 ## Contents
 
@@ -28,11 +28,12 @@ Every tool returns a one-line summary for the model, then the data as compact JS
 | Tool | Parameters | Returns |
 |---|---|---|
 | `list_phones` | none | The phones with their platforms, device and app version, the last sync, and the first and last day with data. Also the time zone and today's date. The model should call it first. |
-| `data_catalog` | `phone` (optional) | What each phone has stored and what the other tools can answer from it: every type of data with its records, windows, the apps that wrote it and its first and last day, and per tool what has data (the `daily_summary` fields, the days of `sleep_nights`, `workouts` and `screen_time`, and every `trend` metric with its days). A type no tool reads is marked `read: false`. |
+| `data_catalog` | `phone` (optional) | What each phone has stored and what the other tools can answer from it: every type of data with its records, windows, the apps that wrote it and its first and last day, and per tool what has data (the `daily_summary` fields, the days of `sleep_nights`, `workouts`, `activity_rings` and `screen_time`, and every `trend` metric with its days). A type no tool reads is marked `read: false`. |
 | `sync_status` | `phone` (optional) | When each phone last sent a payload, per platform, and per type and writing app when the newest record arrived, how regularly it usually does, and whether it went quiet. |
-| `daily_summary` | `from_date`, `to_date`, `phone` (optional) | One row per phone and day: steps, distance, calories, sleep, exercise minutes and workouts, screen time, resting heart rate and weight. At most 92 days and 200 rows. |
+| `daily_summary` | `from_date`, `to_date`, `phone` (optional) | One row per phone and day: steps, distance, calories, sleep, exercise minutes and workouts, screen time, resting heart rate, weight, floors climbed, elevation gained, wheelchair pushes and time in daylight. At most 92 days and 200 rows. |
 | `sleep_nights` | `from_date`, `to_date`, `phone` (optional) | One night per phone: bedtime, wake time, hours asleep and in bed, deep, light, REM and awake, and the overnight low heart rate. At most 92 days. |
-| `workouts` | `from_date`, `to_date`, `phone` (optional) | Every workout with its activity, start, end and minutes. At most 92 days and 100 workouts. |
+| `workouts` | `from_date`, `to_date`, `phone` (optional) | Every workout with its activity, start, end and minutes, and its active calories and distance when the app sent them. At most 92 days and 100 workouts. |
+| `activity_rings` | `from_date`, `to_date`, `phone` (optional) | The Activity rings of an iPhone, one row per phone and day: Move, Exercise and Stand, each with its progress and its goal, and whether the rings were paused. At most 92 days. iPhone only. |
 | `trend` | `metric`, `days` (7 to 365, default 28), `phone` (optional) | One metric over the last `days` complete days against the same number of days before: mean, lowest and highest day, days with data, and the change in percent. The metrics are those of [the API](api.md#metrics). |
 | `screen_time` | `date`, `phone` (optional) | Screen time on one day per phone, with the top 10 apps. Android only. |
 
@@ -55,14 +56,14 @@ demo-android: steps mean 8,596 steps per day from 2026-09-18 to 2026-10-15 (28 d
 `data_catalog` on the demo data, `{}`:
 
 ```
-demo-android: 15 types; daily_summary 11 of 11 fields; trend 21 of 23 metrics; sleep_nights, workouts, screen_time have data; only on the dashboards: skin_temperature, steps; demo-iphone: 13 types; daily_summary 10 of 11 fields; trend 20 of 23 metrics; sleep_nights, workouts have data; only on the dashboards: steps.
+demo-android: 17 types; daily_summary 13 of 15 fields; trend 23 of 36 metrics; sleep_nights, workouts, screen_time have data; only on the dashboards: elevation_gained, floors_climbed, skin_temperature, steps; demo-iphone: 22 types; daily_summary 12 of 15 fields; trend 31 of 36 metrics; sleep_nights, workouts, activity_rings have data; only on the dashboards: floors_climbed, steps, time_in_daylight.
 ```
 
 ```json
-{"timezone":"Europe/Amsterdam","today":"2026-10-17","phone":null,"phones":[{"phone":"demo-android","platforms":["Android","Screen time"],"tools":{"daily_summary":["steps","distance_km","active_kcal","total_kcal","sleep_h","in_bed_h","exercise_min","workouts","screen_min","resting_hr","weight_kg"],"sleep_nights":["2026-08-19","2026-10-16"],"workouts":["2026-08-20","2026-10-15"],"screen_time":["2026-08-13","2026-10-17"],"trend":{"steps":["2026-08-19","2026-10-16"],"hrv_rmssd":["2026-08-19","2026-10-16"],"vo2_max":["2026-08-23","2026-10-11"], ...}},"types":[{"type":"heart_rate","payload_source":"health_connect","records":17009,"windows":0,"sources":["com.garmin.android.apps.connectmobile"],"first_day":"2026-08-19","last_day":"2026-10-17","read":true},{"type":"steps","payload_source":"health_connect","records":1062,"windows":0,"sources":["com.garmin.android.apps.connectmobile","com.google.android.apps.fitness"],"first_day":"2026-08-19","last_day":"2026-10-16","read":false}, ...]}, ...],"truncated":false}
+{"timezone":"Europe/Amsterdam","today":"2026-10-17","phone":null,"phones":[{"phone":"demo-android","platforms":["Android","Screen time"],"tools":{"daily_summary":["steps","distance_km","active_kcal","total_kcal","sleep_h","in_bed_h","exercise_min","workouts","screen_min","resting_hr","weight_kg","floors","elevation_m"],"sleep_nights":["2026-08-19","2026-10-16"],"workouts":["2026-08-20","2026-10-15"],"activity_rings":null,"screen_time":["2026-08-13","2026-10-17"],"trend":{"steps":["2026-08-19","2026-10-16"],"hrv_rmssd":["2026-08-19","2026-10-16"],"vo2_max":["2026-08-23","2026-10-11"], ...}},"types":[{"type":"heart_rate","payload_source":"health_connect","records":17009,"windows":0,"sources":["com.garmin.android.apps.connectmobile"],"first_day":"2026-08-19","last_day":"2026-10-17","read":true},{"type":"steps","payload_source":"health_connect","records":1062,"windows":0,"sources":["com.garmin.android.apps.connectmobile","com.google.android.apps.fitness"],"first_day":"2026-08-19","last_day":"2026-10-16","read":false}, ...]}, ...],"truncated":false}
 ```
 
-Steps per day come from the phone's `daily_totals`, which count a walk once across phone and watch, so the raw `steps` records are only on the dashboards. `sources` names the apps that wrote a type, as Health Connect or Apple Health report them: here the watch's app and the phone's own step counter.
+Steps per day come from the phone's `daily_totals`, which count a walk once across phone and watch, so the raw `steps` records are only on the dashboards. Floors, elevation and daylight per day come from `daily_totals` the same way. `sources` names the apps that wrote a type, as Health Connect or Apple Health report them: here the watch's app and the phone's own step counter.
 
 `sync_status` says, per phone, when each platform last sent a payload, and per type and writing app when its newest record is from and when it arrived. It compares that with the type's own rhythm, with one rule and no score: `active_days` is the number of days with data in the 28 days up to the newest record, `usual_gap_days` is 28 (or the days since the type's first record, when fewer) divided by that: 1 for a daily type, 7 for a weekly one, and a type is `quiet` once its newest record is more than twice that gap old. A weekly weighing is fine after 10 days; heart rate is quiet after 2. A writing app is quiet by the same rule when it wrote the type in those 28 days, so a watch that stopped while the phone still counts shows up even though the type keeps arriving. On the demo data nothing is quiet. For a test phone whose heart rate strap stopped about 3 days ago and whose sleep app stopped 4 days ago, `{"phone": "e2e-quiet"}` gives:
 
@@ -111,7 +112,7 @@ Open **Settings > Developer > Edit Config** in Claude Desktop and add, with the 
 }
 ```
 
-The path is the folder with your `docker-compose.yml` and `.env`. Restart Claude Desktop. The eight tools show up under the tools button in a new chat. If Claude Desktop says it can't find `docker`, use its full path, such as `/usr/local/bin/docker`. If you started the stack with `-p <name>`, add `"-p", "<name>"` after `"compose"`.
+The path is the folder with your `docker-compose.yml` and `.env`. Restart Claude Desktop. The nine tools show up under the tools button in a new chat. If Claude Desktop says it can't find `docker`, use its full path, such as `/usr/local/bin/docker`. If you started the stack with `-p <name>`, add `"-p", "<name>"` after `"compose"`.
 
 Remember what goes where: the server runs on your machine, the conversation goes to Anthropic.
 
@@ -184,7 +185,7 @@ A model on your own hardware keeps the whole conversation at home. [Ollama](http
   }
   ```
 
-Small models do best with a direct question and a period: "Use trend for sleep_h over 28 days, then workouts for the same period, and tell me whether I slept longer on days I worked out." Eight tools with fixed parameters are far easier for them than SQL.
+Small models do best with a direct question and a period: "Use trend for sleep_h over 28 days, then workouts for the same period, and tell me whether I slept longer on days I worked out." Nine tools with fixed parameters are far easier for them than SQL.
 
 ## Security
 

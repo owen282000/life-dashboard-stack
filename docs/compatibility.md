@@ -12,7 +12,7 @@ A minor version adds things: a view, a column, a dashboard, a setting with a def
 - The answer to a signed payload it took, from 1.1.2: a 200 with a JSON object that holds `life_dashboard` (`receiver`: `life-dashboard-stack`, `version`: the stack's version) and `writeback.in_reply_to` (the request's `X-Signature`), with an `X-Signature` header of `sha256=<hex HMAC-SHA256 of the answer's bytes>`, keyed with the 32 bytes of HMAC-SHA256(`WEBHOOK_SECRET`, `life-dashboard-response-v1`). It is the answer of the Home Assistant integration that the apps' pairing test checks, without its write-back protocol: `life_dashboard` carries no `writeback` number, so the apps never take measurements from the receiver. Without `WEBHOOK_SECRET`, and for a refusal, there is no such answer. Fields may be added.
 - Bodies up to 32 MB, and a 413 above that.
 - `GET /health`: 200 once the database is set up, 503 before.
-- The rules for what is stored: a body that arrives twice is applied once, a late payload can't overwrite a newer one (by `sequence` and build time), deletions the app reports are applied, and a day's totals replace the earlier figure for that day.
+- The rules for what is stored: a body that arrives twice is applied once, a late payload can't overwrite a newer one (by `sequence` and build time), deletions the app reports are applied, and a day's totals, and a day of an iPhone's Activity rings, replace the earlier figures for that day.
 
 ## The database
 
@@ -33,7 +33,7 @@ Every view, column, type and unit in [views.md](views.md), and the helper functi
 
 ## The read-only API and `dash_ro`
 
-- With `API_TOKEN` set, the receiver answers `GET` requests under `/api/` on its own port: `/api/phones`, `/api/days`, `/api/sleep`, `/api/workouts`, `/api/screen-time`, `/api/series`, `/api/trend`, and from 1.1 `/api/catalog` and `/api/sync`, with the parameters, fields, metric names and units in [api.md](api.md). Fields and metrics may be added; none are renamed, removed or given another unit. Without a token every `/api/` path is a 404.
+- With `API_TOKEN` set, the receiver answers `GET` requests under `/api/` on its own port: `/api/phones`, `/api/days`, `/api/sleep`, `/api/workouts`, `/api/screen-time`, `/api/series`, `/api/trend`, from 1.1 `/api/catalog` and `/api/sync`, and from 1.3 `/api/rings`, with the parameters, fields, metric names and units in [api.md](api.md). Fields and metrics may be added; none are renamed, removed or given another unit. Without a token every `/api/` path is a 404.
 - `Authorization: Bearer <API_TOKEN>`, a 401 without it, a 400 for bad input, a 404 for an unknown phone, and the limits of 400 days per range and 5,000 rows per answer. A limit may be raised, never lowered.
 - The role `dash_ro`, with its password from `DASH_DB_PASSWORD`: `USAGE` on `dash`, `SELECT` on every view in it, and nothing else, with read-only transactions and a 15-second statement timeout.
 
@@ -41,7 +41,7 @@ Every view, column, type and unit in [views.md](views.md), and the helper functi
 
 - The image `ghcr.io/owen282000/life-dashboard-mcp` and the Compose service `mcp` in the profile `mcp`, listening on 8090 inside its container and as the default of `MCP_PORT`.
 - Streamable HTTP at `/mcp` with `Authorization: Bearer <MCP_TOKEN>`, `GET /health` without it, and stdio with `python server.py --stdio`.
-- The tools `list_phones`, `daily_summary`, `sleep_nights`, `workouts`, `trend` and `screen_time`, and from 1.1 `data_catalog` and `sync_status`, with the parameters and result fields in [mcp.md](mcp.md). Tools, parameters with a default, and fields may be added; none are renamed or removed. Every tool stays read-only.
+- The tools `list_phones`, `daily_summary`, `sleep_nights`, `workouts`, `trend` and `screen_time`, from 1.1 `data_catalog` and `sync_status`, and from 1.3 `activity_rings`, with the parameters and result fields in [mcp.md](mcp.md). Tools, parameters with a default, and fields may be added; none are renamed or removed. Every tool stays read-only.
 
 ## The environment variables
 

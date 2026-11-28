@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Your phone's health data and screen time in your own Postgres and Grafana.</b><br>
-  The backend for the Life Dashboard apps: six Grafana dashboards and an MCP server with eight read-only tools for Claude or a local model. Docker Compose or Kubernetes, no cloud.
+  The backend for the Life Dashboard apps: six Grafana dashboards and an MCP server with nine read-only tools for Claude or a local model. Docker Compose or Kubernetes, no cloud.
 </p>
 
 <p align="center">
@@ -193,7 +193,7 @@ Every dashboard has a **Phone** picker at the top, and every panel an info icon 
 | | Dashboard | What it answers |
 |---|---|---|
 | <img src="docs/screenshots/overview.png" width="240" alt="Overview dashboard"> | **Life Dashboard** (overview, home) | How were today and last night, and how does this week compare with the four before it? |
-| <img src="docs/screenshots/activity.png" width="240" alt="Activity dashboard"> | **Activity** | Steps, distance and calories per day, steps by hour, and workout minutes per week next to the WHO guideline of 150. |
+| <img src="docs/screenshots/activity.png" width="240" alt="Activity dashboard"> | **Activity** | Steps, distance and calories per day, steps by hour, workout minutes per week next to the WHO guideline of 150, and calories and distance per workout and per week. Floors and daylight per day, and an iPhone's Activity rings against their goals. |
 | <img src="docs/screenshots/sleep.png" width="240" alt="Sleep dashboard"> | **Sleep** | Last night as a hypnogram, stages per night, bedtime and wake time, and the overnight low heart rate. |
 | <img src="docs/screenshots/heart-body.png" width="240" alt="Heart and body dashboard"> | **Heart and body** | Heart rate per hour, resting heart rate, HRV, SpO2, breathing rate and weight with its 7-day mean. Blood pressure, glucose, body composition and temperature sit in folded rows. |
 | <img src="docs/screenshots/screen-time.png" width="240" alt="Screen time dashboard"> | **Screen time** | Minutes per day and per app, the top apps, and how long before sleep the phone was last used. Android only. |
@@ -203,7 +203,7 @@ Days are local days in your time zone, a missing day is a gap rather than a zero
 
 ## Ask your own AI (MCP)
 
-[MCP](https://modelcontextprotocol.io) is the standard way for an AI model to call tools. The Grafana stack's optional MCP server gives the model you choose eight read-only tools on your history: `list_phones`, `data_catalog`, `sync_status`, `daily_summary`, `sleep_nights`, `workouts`, `trend` and `screen_time`. None of them writes or takes SQL, and the server reads as `dash_ro`, a user that can only read the `dash` views.
+[MCP](https://modelcontextprotocol.io) is the standard way for an AI model to call tools. The Grafana stack's optional MCP server gives the model you choose nine read-only tools on your history: `list_phones`, `data_catalog`, `sync_status`, `daily_summary`, `sleep_nights`, `workouts`, `activity_rings`, `trend` and `screen_time`. None of them writes or takes SQL, and the server reads as `dash_ro`, a user that can only read the `dash` views.
 
 ```bash
 echo "MCP_TOKEN=$(openssl rand -hex 32)" >> .env

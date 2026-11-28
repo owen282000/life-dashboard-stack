@@ -100,8 +100,14 @@ def test_day_record_lands_on_its_own_date(make_db, tz):
               "screen_time": [{"date": "2026-10-04", "total_screen_time_minutes": 90, "apps": []}]})
     assert query(db, "SELECT day::text FROM dash.activity_days") == [("2026-10-04",)]
     assert query(db, "SELECT day::text FROM dash.screen_days") == [("2026-10-04",)]
+    post(db, envelope(None, source="healthkit_ios", activity_rings=[{"date": "2026-10-04", "move_kcal": 300}]))
+    assert query(db, "SELECT day::text, time = dash.day_start('2026-10-04') FROM dash.ring_days") == [
+        ("2026-10-04", True)]
     assert query(db, "SELECT day::text, type FROM dash.records_days ORDER BY type") == [
-        ("2026-10-04", "daily_totals"), ("2026-10-04", "screen_time")]
+        ("2026-10-04", "activity_rings"), ("2026-10-04", "daily_totals"), ("2026-10-04", "screen_time")]
+    assert query(db, "SELECT type, first_day::text, last_day::text, first_time = dash.day_start('2026-10-04')"
+                     " FROM dash.data_types WHERE type = 'activity_rings'") == [
+        ("activity_rings", "2026-10-04", "2026-10-04", True)]
     midnight = query(db, "SELECT time, dash.day_start('2026-10-04') FROM dash.activity_days")[0]
     assert midnight[0] == midnight[1]
 
@@ -131,6 +137,72 @@ def test_tz_and_today_helpers(make_db):
     db = make_db("America/Los_Angeles")
     assert query(db, "SELECT dash.tz(), dash.today() = (now() AT TIME ZONE 'America/Los_Angeles')::date") == [
         ("America/Los_Angeles", True)]
+
+
+# ------------------------------------------------------------------ daily totals and rings
+
+def test_activity_days_has_floors_elevation_pushes_and_daylight(db):
+    post(db, envelope(1, daily_totals=[
+        {"date": "2026-11-14", "steps": 9874, "floors_climbed": 14.5, "elevation_gained_meters": 131.4,
+         "wheelchair_pushes": 1180},
+        {"date": "2026-11-15", "steps": 100, "floors_climbed": "many"}]), install="pixel")
+    post(db, envelope(None, source="healthkit_ios", daily_totals=[
+        {"date": "2026-11-14", "steps": 8421, "floors_climbed": 14, "time_in_daylight_minutes": 73.6}]),
+        install="iphone")
+    rows = query(db, "SELECT install, day::text, floors, elevation_m, wheelchair_pushes, daylight_min"
+                     " FROM dash.activity_days ORDER BY install, day")
+    assert rows == [("iphone", "2026-11-14", 14.0, None, None, 73.6),
+                    ("pixel", "2026-11-14", 14.5, 131.4, 1180, None),
+                    ("pixel", "2026-11-15", None, None, None, None)]
+
+
+def test_ring_days_keeps_progress_and_goal_per_ring(db):
+    ios = {"source": "healthkit_ios"}
+    post(db, envelope(None, **ios, activity_rings=[
+        {"date": "2026-11-12", "move_kcal": 412.3, "move_goal_kcal": 500, "exercise_minutes": 34,
+         "exercise_goal_minutes": 30, "stand_hours": 9, "stand_goal_hours": 12},
+        # An iPhone without a Watch has a Move ring only; a paused day says so.
+        {"date": "2026-11-13", "move_kcal": 120, "move_goal_kcal": 500, "paused": True}]), install="iphone")
+    # A Watch set up for a child counts Move in minutes.
+    post(db, envelope(None, **ios, activity_rings=[
+        {"date": "2026-11-12", "move_minutes": 48, "move_goal_minutes": 60, "stand_hours": "nine"}]),
+        install="kid")
+    rows = query(db, "SELECT install, day::text, move_kcal, move_goal_kcal, move_min, move_goal_min, exercise_min,"
+                     " exercise_goal_min, stand_h, stand_goal_h, paused, payload_source, complete"
+                     " FROM dash.ring_days ORDER BY install, day")
+    assert rows == [
+        ("iphone", "2026-11-12", 412.3, 500.0, None, None, 34.0, 30.0, 9.0, 12.0, False, "healthkit_ios", True),
+        ("iphone", "2026-11-13", 120.0, 500.0, None, None, None, None, None, None, True, "healthkit_ios", True),
+        ("kid", "2026-11-12", None, None, 48.0, 60.0, None, None, None, None, False, "healthkit_ios", True)]
+
+
+@pytest.mark.parametrize("tz,wake_day", [("Europe/Amsterdam", "2026-11-15"), ("America/Los_Angeles", "2026-11-14")])
+def test_walking_measures_and_wrist_temperature_are_measurements(make_db, tz, wake_day):
+    db = make_db(tz)
+    walk = {"start_time": "2026-11-14T10:00:00Z", "end_time": "2026-11-14T10:20:00Z", "source": "iPhone"}
+    post(db, envelope(None, source="healthkit_ios",
+                      walking_speed=[{"meters_per_second": 1.2, **walk, "uuid": "A"},
+                                     {"meters_per_second": 1.4, **walk, "uuid": "B"}],
+                      walking_step_length=[{"meters": 0.72, **walk, "uuid": "C"}],
+                      walking_asymmetry=[{"percentage": 2, **walk, "uuid": "D"}],
+                      walking_double_support=[{"percentage": 28.5, **walk, "uuid": "E"}],
+                      walking_steadiness=[{"percentage": 93.1, "classification": "ok", "uuid": "F",
+                                           "start_time": "2026-11-07T09:00:00Z", "end_time": "2026-11-14T09:00:00Z"}],
+                      # A night that ends at 06:30 UTC: 07:30 in Amsterdam, 22:30 the evening before in LA.
+                      sleeping_wrist_temperature=[{"celsius": 35.92, "start_time": "2026-11-14T22:40:00Z",
+                                                   "end_time": "2026-11-15T06:30:00Z", "uuid": "G",
+                                                   "source": "Apple Watch"}]))
+    rows = query(db, "SELECT type, measure, unit, round(avg::numeric, 2)::float, n FROM dash.measurement_days"
+                     " ORDER BY type")
+    assert rows == [("sleeping_wrist_temperature", "sleeping_wrist_temperature", "°C", 35.92, 1),
+                    ("walking_asymmetry", "walking_asymmetry", "%", 2.0, 1),
+                    ("walking_double_support", "walking_double_support", "%", 28.5, 1),
+                    ("walking_speed", "walking_speed", "m/s", 1.3, 2),
+                    ("walking_steadiness", "walking_steadiness", "%", 93.1, 1),
+                    ("walking_step_length", "walking_step_length", "m", 0.72, 1)]
+    # A measure over a stretch of time is on the local day it ended: a night on its wake date.
+    assert query(db, "SELECT day::text, time = '2026-11-15T06:30:00Z' FROM dash.measurements"
+                     " WHERE type = 'sleeping_wrist_temperature'") == [(wake_day, True)]
 
 
 # ------------------------------------------------------------------ measurements and workouts
@@ -183,6 +255,30 @@ def test_ios_workout_names_are_kept(db):
         {"type": "downhill_skiing", "start_time": "2026-10-04T07:00:00Z", "end_time": "2026-10-04T08:00:00Z",
          "duration_seconds": 3600, "uuid": "E", "source": "Apple Watch"}]))
     assert query(db, "SELECT activity, minutes FROM dash.workouts") == [("downhill_skiing", 60.0)]
+
+
+def test_workout_energy_and_distance_are_optional(db):
+    def ex(uuid, start, end, **extra):
+        return {"type": "56", "start_time": start, "end_time": end, "duration_seconds": 1800,
+                "uuid": uuid, "source": "watch", **extra}
+    post(db, envelope(1, exercise=[
+        ex("a", "2026-10-04T07:00:00Z", "2026-10-04T07:30:00Z", kcal=312.5, meters=5230.0),
+        ex("b", "2026-10-04T09:00:00Z", "2026-10-04T09:30:00Z", kcal=140),
+        ex("c", "2026-10-04T11:00:00Z", "2026-10-04T11:30:00Z"),
+        # Anything but a number is left out, like a missing field.
+        ex("d", "2026-10-04T13:00:00Z", "2026-10-04T13:30:00Z", kcal="312", meters=None),
+    ]))
+    rows = query(db, "SELECT minutes, active_kcal, distance_m FROM dash.workouts ORDER BY time")
+    assert rows == [(30.0, 312.5, 5230.0), (30.0, 140.0, None), (30.0, None, None), (30.0, None, None)]
+
+
+def test_a_resent_workout_gains_its_energy_and_distance(db):
+    old = {"type": "56", "start_time": "2026-10-04T07:00:00Z", "end_time": "2026-10-04T07:45:00Z",
+           "duration_seconds": 2700, "uuid": "e", "source": "w"}
+    post(db, envelope(1, exercise=[old]))
+    assert query(db, "SELECT active_kcal, distance_m FROM dash.workouts") == [(None, None)]
+    post(db, envelope(2, exercise=[{**old, "kcal": 480.0, "meters": 7400.0}]))
+    assert query(db, "SELECT minutes, active_kcal, distance_m FROM dash.workouts") == [(45.0, 480.0, 7400.0)]
 
 
 def test_steps_hourly_takes_the_max_across_sources(db):

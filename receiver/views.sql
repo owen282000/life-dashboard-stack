@@ -143,11 +143,40 @@ SELECT dash.day_start(d.day) AS "time",
        dash.num(d.data -> 'distance_meters') AS distance_m,
        dash.num(d.data -> 'active_calories') AS active_kcal,
        dash.num(d.data -> 'total_calories') AS total_kcal,
+       dash.num(d.data -> 'floors_climbed') AS floors,
+       dash.num(d.data -> 'elevation_gained_meters') AS elevation_m,
+       round(dash.num(d.data -> 'wheelchair_pushes'))::bigint AS wheelchair_pushes,
+       dash.num(d.data -> 'time_in_daylight_minutes') AS daylight_min,
        d.day < dash.today() AS complete
 FROM (
     SELECT DISTINCT ON (r.install, r.day) r.install, r.day, r.payload_source, r.data
     FROM records r
     WHERE r.type = 'daily_totals' AND r.day IS NOT NULL
+    ORDER BY r.install, r.day, r.built_at DESC NULLS LAST, r.received_at DESC, r.id DESC
+) d;
+
+-- The Activity rings of an iPhone, one row per install and day. A day comes again whenever
+-- it changed; the receiver keeps the newest payload's figures. A ring without a goal or
+-- progress is not in the payload and is NULL here.
+CREATE VIEW dash.ring_days AS
+SELECT dash.day_start(d.day) AS "time",
+       d.day,
+       d.install,
+       d.payload_source,
+       dash.num(d.data -> 'move_kcal') AS move_kcal,
+       dash.num(d.data -> 'move_goal_kcal') AS move_goal_kcal,
+       dash.num(d.data -> 'move_minutes') AS move_min,
+       dash.num(d.data -> 'move_goal_minutes') AS move_goal_min,
+       dash.num(d.data -> 'exercise_minutes') AS exercise_min,
+       dash.num(d.data -> 'exercise_goal_minutes') AS exercise_goal_min,
+       dash.num(d.data -> 'stand_hours') AS stand_h,
+       dash.num(d.data -> 'stand_goal_hours') AS stand_goal_h,
+       coalesce(d.data -> 'paused' = 'true'::jsonb, false) AS paused,
+       d.day < dash.today() AS complete
+FROM (
+    SELECT DISTINCT ON (r.install, r.day) r.install, r.day, r.payload_source, r.data
+    FROM records r
+    WHERE r.type = 'activity_rings' AND r.day IS NOT NULL
     ORDER BY r.install, r.day, r.built_at DESC NULLS LAST, r.received_at DESC, r.id DESC
 ) d;
 
@@ -298,7 +327,13 @@ FROM (VALUES
     ('blood_glucose', 'blood_glucose', 'mmol_per_liter', 'mmol/L', NULL),
     ('body_temperature', 'body_temperature', 'celsius', '°C', NULL),
     ('basal_body_temperature', 'basal_body_temperature', 'celsius', '°C', NULL),
-    ('skin_temperature', 'delta', 'delta_celsius', '°C', 'health_connect')
+    ('skin_temperature', 'delta', 'delta_celsius', '°C', 'health_connect'),
+    ('sleeping_wrist_temperature', 'sleeping_wrist_temperature', 'celsius', '°C', NULL),
+    ('walking_speed', 'walking_speed', 'meters_per_second', 'm/s', NULL),
+    ('walking_step_length', 'walking_step_length', 'meters', 'm', NULL),
+    ('walking_asymmetry', 'walking_asymmetry', 'percentage', '%', NULL),
+    ('walking_double_support', 'walking_double_support', 'percentage', '%', NULL),
+    ('walking_steadiness', 'walking_steadiness', 'percentage', '%', NULL)
 ) AS m(type, measure, field, unit, only_source)
 JOIN records r ON r.type = m.type
 WHERE dash.num(r.data -> m.field) IS NOT NULL
@@ -475,7 +510,10 @@ SELECT r.start_ts AS "time",
             WHEN coalesce(r.data ->> 'type', '') = '' THEN 'other'
             ELSE r.data ->> 'type' END AS activity,
        coalesce(dash.num(r.data -> 'duration_seconds'),
-                extract(epoch FROM r.ts - r.start_ts)) / 60 AS minutes
+                extract(epoch FROM r.ts - r.start_ts)) / 60 AS minutes,
+       -- Active energy and distance of the session, from apps that send them; NULL otherwise.
+       dash.num(r.data -> 'kcal') AS active_kcal,
+       dash.num(r.data -> 'meters') AS distance_m
 FROM records r
 LEFT JOIN dash.exercise_types t ON t.code = r.data ->> 'type'
 WHERE r.type = 'exercise'
@@ -559,14 +597,14 @@ FROM (
     -- Day records count on their own date.
     SELECT dash.day_start(r.day) AS "time", r.day, r.install, r.type, count(*) AS records
     FROM records r
-    WHERE r.type IN ('daily_totals', 'screen_time') AND r.day IS NOT NULL
+    WHERE r.type IN ('daily_totals', 'screen_time', 'activity_rings') AND r.day IS NOT NULL
     GROUP BY r.day, r.install, r.type
     UNION ALL
     -- Everything else on the local day of its time, one index range per day.
     SELECT d."time", d.day, r.install, r.type, count(*) AS records
     FROM dash.days((SELECT min(ts) FROM records), (SELECT max(ts) FROM records)) d
     JOIN records r ON r.ts >= d."time" AND r.ts < dash.day_start(d.day + 1)
-    WHERE r.type NOT IN ('daily_totals', 'screen_time')
+    WHERE r.type NOT IN ('daily_totals', 'screen_time', 'activity_rings')
     GROUP BY d."time", d.day, r.install, r.type
 ) x
 GROUP BY x."time", x.day, x.install, x.type;
@@ -581,10 +619,10 @@ SELECT x.install,
        x.source_app,
        sum(x.records)::bigint AS records,
        sum(x.windows)::bigint AS windows,
-       CASE WHEN x.type IN ('daily_totals', 'screen_time')
+       CASE WHEN x.type IN ('daily_totals', 'screen_time', 'activity_rings')
             THEN dash.day_start((min(x.first_time) AT TIME ZONE 'UTC')::date)
             ELSE min(x.first_time) END AS first_time,
-       CASE WHEN x.type IN ('daily_totals', 'screen_time')
+       CASE WHEN x.type IN ('daily_totals', 'screen_time', 'activity_rings')
             THEN dash.day_start((max(x.last_time) AT TIME ZONE 'UTC')::date)
             ELSE max(x.last_time) END AS last_time,
        max(x.last_received) AS last_received
@@ -652,7 +690,7 @@ CROSS JOIN LATERAL (
            greatest(count(*), 1)::int AS days
     FROM generate_series(0, 27) AS g(n)
     WHERE g.n <= t.last_day - t.first_day
-      AND CASE WHEN t.type IN ('daily_totals', 'screen_time')
+      AND CASE WHEN t.type IN ('daily_totals', 'screen_time', 'activity_rings')
                THEN EXISTS (SELECT 1 FROM records r
                             WHERE r.type = t.type AND r.install = t.install AND r.day = t.last_day - g.n)
                ELSE EXISTS (SELECT 1 FROM records r

@@ -39,6 +39,14 @@ class NotFound(LookupError):
 _WHERE = "day BETWEEN %(start)s AND %(end)s AND (%(phone)s::text IS NULL OR install = %(phone)s)"
 
 
+def _totals(column: str) -> str:
+    return f"SELECT install, day, {column} AS value FROM dash.activity_days WHERE {{where}}"
+
+
+def _ring(column: str) -> str:
+    return f"SELECT install, day, {column} AS value FROM dash.ring_days WHERE {{where}}"
+
+
 def _measure(measure: str) -> str:
     return ("SELECT install, day, avg(avg) AS value FROM dash.measurement_days"
             f" WHERE measure = '{measure}' AND {{where}} GROUP BY install, day")
@@ -53,6 +61,17 @@ METRICS: dict[str, dict] = {
                     "sql": "SELECT install, day, active_kcal AS value FROM dash.activity_days WHERE {where}"},
     "total_kcal": {"unit": "kcal", "about": "Total energy per day",
                    "sql": "SELECT install, day, total_kcal AS value FROM dash.activity_days WHERE {where}"},
+    "floors": {"unit": "floors", "about": "Floors climbed per day", "sql": _totals("floors")},
+    "elevation_m": {"unit": "m", "about": "Elevation gained per day (Android)", "sql": _totals("elevation_m")},
+    "wheelchair_pushes": {"unit": "pushes", "about": "Wheelchair pushes per day (Android)",
+                          "sql": _totals("wheelchair_pushes::float8")},
+    "daylight_min": {"unit": "min", "about": "Time in daylight per day (iPhone with an Apple Watch)",
+                     "sql": _totals("daylight_min")},
+    "move_kcal": {"unit": "kcal", "about": "Move ring: active energy per day (iPhone)", "sql": _ring("move_kcal")},
+    "ring_exercise_min": {"unit": "min", "about": "Exercise ring: minutes per day (iPhone)",
+                          "sql": _ring("exercise_min")},
+    "stand_h": {"unit": "h", "about": "Stand ring: hours with a minute of standing per day (iPhone)",
+                "sql": _ring("stand_h")},
     "exercise_min": {"unit": "min", "about": "Workout minutes per day", "sum_metric": True,
                      "sql": "SELECT install, day, sum(minutes) AS value FROM dash.workouts"
                             " WHERE {where} GROUP BY install, day"},
@@ -84,6 +103,17 @@ METRICS: dict[str, dict] = {
     "systolic": {"unit": "mmHg", "about": "Blood pressure, systolic", "sql": _measure("systolic")},
     "diastolic": {"unit": "mmHg", "about": "Blood pressure, diastolic", "sql": _measure("diastolic")},
     "blood_glucose": {"unit": "mmol/L", "about": "Blood glucose", "sql": _measure("blood_glucose")},
+    "wrist_temperature": {"unit": "°C", "about": "Wrist temperature during sleep, on the date you woke up (iPhone)",
+                          "sql": _measure("sleeping_wrist_temperature")},
+    "walking_speed": {"unit": "m/s", "about": "Walking speed (iPhone)", "sql": _measure("walking_speed")},
+    "walking_step_length": {"unit": "m", "about": "Walking step length (iPhone)",
+                            "sql": _measure("walking_step_length")},
+    "walking_asymmetry": {"unit": "%", "about": "Share of a walk with uneven steps (iPhone)",
+                          "sql": _measure("walking_asymmetry")},
+    "walking_double_support": {"unit": "%", "about": "Share of a walk with both feet on the ground (iPhone)",
+                               "sql": _measure("walking_double_support")},
+    "walking_steadiness": {"unit": "%", "about": "Walking steadiness score, 0 to 100 (iPhone)",
+                           "sql": _measure("walking_steadiness")},
     "screen_min": {"unit": "min", "about": "Screen time per day, all apps (Android only)",
                    "sql": "SELECT install, day, sum(total_min)::float8 AS value FROM dash.screen_days"
                           " WHERE {where} GROUP BY install, day"},
@@ -99,6 +129,10 @@ METRICS: dict[str, dict] = {
 METRIC_TYPES: dict[str, tuple[tuple[str, ...], str | None]] = {
     "steps": (("daily_totals",), None), "distance_km": (("daily_totals",), None),
     "active_kcal": (("daily_totals",), None), "total_kcal": (("daily_totals",), None),
+    "floors": (("daily_totals",), None), "elevation_m": (("daily_totals",), None),
+    "wheelchair_pushes": (("daily_totals",), None), "daylight_min": (("daily_totals",), None),
+    "move_kcal": (("activity_rings",), None), "ring_exercise_min": (("activity_rings",), None),
+    "stand_h": (("activity_rings",), None),
     "exercise_min": (("exercise",), None),
     "sleep_h": (("sleep",), None), "in_bed_h": (("sleep",), None),
     "deep_sleep_h": (("sleep",), None), "rem_sleep_h": (("sleep",), None),
@@ -113,6 +147,11 @@ METRIC_TYPES: dict[str, tuple[tuple[str, ...], str | None]] = {
     "weight": (("weight",), None), "body_fat": (("body_fat",), None),
     "systolic": (("blood_pressure",), None), "diastolic": (("blood_pressure",), None),
     "blood_glucose": (("blood_glucose",), None),
+    "wrist_temperature": (("sleeping_wrist_temperature",), None),
+    "walking_speed": (("walking_speed",), None), "walking_step_length": (("walking_step_length",), None),
+    "walking_asymmetry": (("walking_asymmetry",), None),
+    "walking_double_support": (("walking_double_support",), None),
+    "walking_steadiness": (("walking_steadiness",), None),
     "screen_min": (("screen_time",), None),
 }
 
@@ -122,10 +161,21 @@ DAY_FIELDS: dict[str, str] = {
     "total_kcal": "daily_totals", "sleep_h": "sleep", "in_bed_h": "sleep",
     "exercise_min": "exercise", "workouts": "exercise", "screen_min": "screen_time",
     "resting_hr": "resting_heart_rate", "weight_kg": "weight",
+    "floors": "daily_totals", "elevation_m": "daily_totals", "wheelchair_pushes": "daily_totals",
+    "daylight_min": "daily_totals",
 }
 
-# The lists of nights, workouts and screen time, and the key each one reads.
-LISTS: dict[str, str] = {"sleep": "sleep", "workouts": "exercise", "screen_time": "screen_time"}
+# Daily totals carry these only while their type is switched on in the app, so the day
+# field and the metric of that name have data when the type's own key is stored as well.
+# That key is not read itself: its records stay read=false, like raw steps.
+TOTALS_NEED: dict[str, str] = {
+    "floors": "floors_climbed", "elevation_m": "elevation_gained",
+    "wheelchair_pushes": "wheelchair_pushes", "daylight_min": "time_in_daylight",
+}
+
+# The lists of nights, workouts, screen time and rings, and the key each one reads.
+LISTS: dict[str, str] = {"sleep": "sleep", "workouts": "exercise", "screen_time": "screen_time",
+                         "rings": "activity_rings"}
 
 WINDOWS_READ = {"heart_rate"}  # keys whose windows the views read
 CADENCE_DAYS = 28               # the window of dash.data_types' cadence
@@ -251,7 +301,8 @@ class Reader:
     def days(self, start: date, end: date, phone: str | None, limit: int) -> tuple[list[dict], bool]:
         rows = self._all(
             f"""
-            WITH a AS (SELECT install, day, steps, distance_m, active_kcal, total_kcal
+            WITH a AS (SELECT install, day, steps, distance_m, active_kcal, total_kcal,
+                              floors, elevation_m, wheelchair_pushes, daylight_min
                        FROM dash.activity_days WHERE {_WHERE}),
                  s AS (SELECT install, day, asleep_h, in_bed_h FROM dash.sleep_main WHERE {_WHERE}),
                  w AS (SELECT install, day, sum(minutes) AS exercise_min, count(*)::int AS workouts
@@ -267,6 +318,7 @@ class Reader:
             SELECT k.day, k.install AS phone, a.steps, a.distance_m / 1000 AS distance_km,
                    a.active_kcal, a.total_kcal, s.asleep_h AS sleep_h, s.in_bed_h,
                    w.exercise_min, w.workouts, sc.screen_min, rh.resting_hr, wt.kg AS weight_kg,
+                   a.floors, a.elevation_m, a.wheelchair_pushes, a.daylight_min,
                    k.day < dash.today() AS complete
             FROM k
             LEFT JOIN a USING (install, day) LEFT JOIN s USING (install, day)
@@ -300,9 +352,25 @@ class Reader:
     def workouts(self, start: date, end: date, phone: str | None, limit: int) -> tuple[list[dict], bool]:
         rows = self._all(
             f"""
-            SELECT day, install AS phone, "time" AS start_time, end_time, activity, minutes, source_app
+            SELECT day, install AS phone, "time" AS start_time, end_time, activity, minutes,
+                   active_kcal, distance_m / 1000 AS distance_km, source_app
             FROM dash.workouts WHERE {_WHERE}
             ORDER BY "time", install
+            LIMIT %(limit)s
+            """,
+            {"start": start, "end": end, "phone": phone, "limit": limit + 1},
+        )
+        return _capped(rows, limit)
+
+    # -------------------------------------------------------------- rings
+
+    def rings(self, start: date, end: date, phone: str | None, limit: int) -> tuple[list[dict], bool]:
+        rows = self._all(
+            f"""
+            SELECT day, install AS phone, move_kcal, move_goal_kcal, move_min, move_goal_min,
+                   exercise_min, exercise_goal_min, stand_h, stand_goal_h, paused, complete
+            FROM dash.ring_days WHERE {_WHERE}
+            ORDER BY install, day
             LIMIT %(limit)s
             """,
             {"start": start, "end": end, "phone": phone, "limit": limit + 1},
@@ -487,12 +555,19 @@ def _reads(types: list[dict]) -> tuple[dict, set[int]]:
         used.update(id(r) for r in rows)
         return rows
 
-    reads: dict = {"days": [field for field, key in DAY_FIELDS.items() if take(key)]}
+    def stored(name):
+        need = TOTALS_NEED.get(name)
+        return _span([t for t in types if t["type"] == need and (t["records"] > 0 or t["windows"] > 0)]
+                     ) if need else True
+
+    reads: dict = {"days": [field for field, key in DAY_FIELDS.items() if stored(field) and take(key)]}
     for name, key in LISTS.items():
         reads[name] = _span(take(key))
     metrics = {}
     for metric, (keys, source) in METRIC_TYPES.items():
         spans = [_span(take(key, source)) for key in keys]
+        if metric in TOTALS_NEED:
+            spans.append(stored(metric))
         if all(spans):
             first, last = max(s[0] for s in spans), min(s[1] for s in spans)
             if first <= last:

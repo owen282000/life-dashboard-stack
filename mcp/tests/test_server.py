@@ -1,4 +1,4 @@
-"""The MCP server: eight read-only tools on the sample data, over the SDK's client, in
+"""The MCP server: nine read-only tools on the sample data, over the SDK's client, in
 process, over streamable HTTP with the bearer token, and over stdio."""
 
 import asyncio
@@ -30,8 +30,8 @@ from conftest import MCP_DIR, REPO_DIR, TZ, receiver_conftest
 
 TOKEN = "test-mcp-token-0123456789abcdef"
 PYTHONPATH = str(REPO_DIR / "receiver")  # queries.py; the image has it next to server.py
-TOOLS = {"list_phones", "data_catalog", "sync_status", "daily_summary", "sleep_nights", "workouts", "trend",
-         "screen_time"}
+TOOLS = {"list_phones", "data_catalog", "sync_status", "daily_summary", "sleep_nights", "workouts",
+         "activity_rings", "trend", "screen_time"}
 
 
 def call(name, args=None, target=None):
@@ -62,7 +62,7 @@ def last_days(n):
 
 # ------------------------------------------------------------------ tools
 
-def test_eight_read_only_tools_and_nothing_else():
+def test_nine_read_only_tools_and_nothing_else():
     async def run():
         async with Client(server.server) as client:
             return (await client.list_tools()).tools
@@ -94,6 +94,31 @@ def test_daily_summary(sample_dsn):
     assert {"day", "steps", "distance_km", "sleep_h", "exercise_min", "screen_min", "complete"} <= set(row)
     assert row["steps"] > 0
     assert "steps mean" in result.content[0].text
+    assert row["floors"] > 0 and row["elevation_m"] > 0 and row["daylight_min"] is None
+    assert row["wheelchair_pushes"] is None
+    data = ok(call("daily_summary", {"from_date": start, "to_date": end, "phone": "demo-iphone"}))
+    row = data["rows"][0]
+    assert row["floors"] > 0 and row["daylight_min"] > 0 and row["elevation_m"] is None
+
+
+def test_activity_rings(sample_dsn):
+    start, end = last_days(14)
+    result = call("activity_rings", {"from_date": start, "to_date": end})
+    data = ok(result)
+    assert {r["phone"] for r in data["rows"]} == {"demo-iphone"} and 13 <= len(data["rows"]) <= 14
+    row = data["rows"][0]
+    assert set(row) == {"day", "phone", "move_kcal", "move_goal_kcal", "move_min", "move_goal_min", "exercise_min",
+                        "exercise_goal_min", "stand_h", "stand_goal_h", "paused", "complete"}
+    assert row["move_kcal"] > 0 and row["move_goal_kcal"] == 480 and row["stand_goal_h"] == 12
+    assert row["move_min"] is None and row["paused"] is False and row["complete"] is True
+    summary = result.content[0].text
+    days = len([r for r in data["rows"] if r["complete"]])
+    assert summary.startswith(f"demo-iphone: {len(data['rows'])} days, Move closed on ")
+    assert f"of {days} days, Exercise closed on " in summary and "Stand closed on " in summary
+    result = call("activity_rings", {"from_date": start, "to_date": end, "phone": "demo-android"})
+    assert ok(result)["rows"] == [] and "iPhones only" in result.content[0].text
+    data = ok(call("trend", {"metric": "move_kcal", "days": 7, "phone": "demo-iphone"}))
+    assert data["phones"][0]["period"]["days_with_data"] == 7 and data["phones"][0]["unit"] == "kcal"
 
 
 def test_sleep_nights_and_workouts(sample_dsn):
@@ -107,6 +132,39 @@ def test_sleep_nights_and_workouts(sample_dsn):
     data = ok(result)
     assert data["rows"] and all(r["phone"] == "demo-iphone" for r in data["rows"])
     assert "workouts" in result.content[0].text
+    # The sample sessions carry kcal, and meters unless it is strength training.
+    assert all(r["active_kcal"] > 0 for r in data["rows"])
+    assert all((r["distance_km"] is None) == (r["activity"] == "traditional_strength_training")
+               for r in data["rows"])
+    assert any(r["distance_km"] for r in data["rows"])
+    assert " active kcal, " in result.content[0].text and " km: " in result.content[0].text
+
+
+@pytest.fixture
+def plain_workout_dsn(server_url, monkeypatch):
+    """A phone whose app sends workouts without kcal and meters."""
+    name = f"t_mcp_{uuid.uuid4().hex[:10]}"
+    with psycopg.connect(server_url, autocommit=True) as conn:
+        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    owner = server_url.rsplit("/", 1)[0] + "/" + name
+    receiver.setup_database(owner, "UTC", receiver_conftest.RO_PASSWORD)
+    body = {"timestamp": "2026-10-04T08:00:00Z", "app_version": "1.23.0", "source": "health_connect",
+            "sequence": 1, "exercise": [
+                {"type": "56", "start_time": "2026-10-03T16:00:00Z", "end_time": "2026-10-03T16:45:00Z",
+                 "duration_seconds": 2700, "uuid": "x1", "source": "watch"}]}
+    status, _ = receiver.ingest(owner, "pixel", json.dumps(body).encode())
+    assert status == 200
+    monkeypatch.setattr(server, "CONNINFO", api.dsn(owner))
+    yield
+    with psycopg.connect(server_url, autocommit=True) as conn:
+        conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
+def test_workouts_without_energy_and_distance(plain_workout_dsn):
+    result = call("workouts", {"from_date": "2026-10-03", "to_date": "2026-10-03"})
+    row, = ok(result)["rows"]
+    assert (row["minutes"], row["active_kcal"], row["distance_km"]) == (45.0, None, None)
+    assert result.content[0].text == "1 workouts, 45 minutes in total: running 1."
 
 
 def test_trend(sample_dsn):
@@ -140,8 +198,14 @@ def test_data_catalog(sample_dsn):
     assert set(phones) == {"demo-android", "demo-iphone"} and data["truncated"] is False
     android, iphone = phones["demo-android"], phones["demo-iphone"]
     assert set(android["tools"]) == set(server.TOOL_READS)
-    assert android["tools"]["daily_summary"] == list(server.queries.DAY_FIELDS)
+    # The demo phone has no wheelchair pushes, and daylight comes from an Apple Watch.
+    assert android["tools"]["daily_summary"] == [f for f in server.queries.DAY_FIELDS
+                                                 if f not in ("wheelchair_pushes", "daylight_min")]
     assert "screen_min" not in iphone["tools"]["daily_summary"] and iphone["tools"]["screen_time"] is None
+    assert iphone["tools"]["daily_summary"][-2:] == ["floors", "daylight_min"]
+    assert android["tools"]["activity_rings"] is None
+    assert iphone["tools"]["activity_rings"][1] == stack_today().isoformat()
+    assert {"move_kcal", "stand_h", "walking_steadiness", "wrist_temperature"} <= set(iphone["tools"]["trend"])
     assert android["tools"]["screen_time"][1] == stack_today().isoformat()
     assert "hrv_rmssd" in android["tools"]["trend"] and "hrv_sdnn" not in android["tools"]["trend"]
     assert "hrv_sdnn" in iphone["tools"]["trend"] and "hrv_rmssd" not in iphone["tools"]["trend"]
@@ -151,8 +215,9 @@ def test_data_catalog(sample_dsn):
     assert not types["steps"]["read"] and not types["skin_temperature"]["read"]
     assert types["steps"]["sources"] == ["com.garmin.android.apps.connectmobile", "com.google.android.apps.fitness"]
     summary = result.content[0].text
-    assert summary.startswith("demo-android: 15 types; daily_summary 11 of 11 fields; trend 21 of 23 metrics")
-    assert "only on the dashboards: skin_temperature, steps" in summary
+    assert summary.startswith("demo-android: 17 types; daily_summary 13 of 15 fields; trend 23 of 36 metrics")
+    assert "only on the dashboards: elevation_gained, floors_climbed, skin_temperature, steps;" in summary
+    assert "sleep_nights, workouts, activity_rings have data" in summary
     data = ok(call("data_catalog", {"phone": "demo-iphone"}))
     assert [p["phone"] for p in data["phones"]] == ["demo-iphone"] and data["phone"] == "demo-iphone"
 
@@ -214,6 +279,7 @@ def test_sync_status_names_what_went_quiet(quiet_dsn):
     ("sleep_nights", {"from_date": "2026-03-02", "to_date": "2026-03-01"}, "on or before"),
     ("workouts", {"from_date": "2026-01-01", "to_date": "2026-01-02", "phone": "nobody"}, "no phone"),
     ("workouts", {"from_date": "2026-01-01", "to_date": "2026-01-02", "phone": "Not A Label"}, "label"),
+    ("activity_rings", {"from_date": "2026-01-01", "to_date": "2026-06-01"}, "at most 92 days"),
     ("trend", {"metric": "cholesterol"}, "metric"),
     ("trend", {"metric": "steps", "days": 3}, "days"),
     ("screen_time", {"date": "yesterday"}, "date"),
@@ -226,7 +292,7 @@ def test_bad_arguments_are_tool_errors(sample_dsn, name, args, message):
 
 def test_results_stay_small(sample_dsn):
     start, end = last_days(92)
-    for name in ("daily_summary", "sleep_nights", "workouts"):
+    for name in ("daily_summary", "sleep_nights", "workouts", "activity_rings"):
         result = call(name, {"from_date": start, "to_date": end})
         assert len(result.content[1].text) < 60_000, name
 
@@ -297,6 +363,7 @@ def test_http_client_calls_every_tool(http_url):
                 "daily_summary": await client.call_tool("daily_summary", {"from_date": start, "to_date": end}),
                 "sleep_nights": await client.call_tool("sleep_nights", {"from_date": start, "to_date": end}),
                 "workouts": await client.call_tool("workouts", {"from_date": start, "to_date": end}),
+                "activity_rings": await client.call_tool("activity_rings", {"from_date": start, "to_date": end}),
                 "trend": await client.call_tool("trend", {"metric": "sleep_h", "days": 7}),
                 "screen_time": await client.call_tool("screen_time", {"date": end}),
             }

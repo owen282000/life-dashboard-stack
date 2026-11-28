@@ -37,7 +37,8 @@ A few conventions hold for every view:
 
 - Day views have `day` (a `date`), `time` set to local midnight of that day, and `complete`, which is true for every day before today. Today is a running total: leave it out of averages and baselines, and label it "so far".
 - Records over a period (steps, workouts) count on the local day they started. Records at one moment count on the local day of that moment.
-- Daily totals use the `date` the phone sent, which is the phone's own local day.
+- Daily totals and an iPhone's Activity rings use the `date` the phone sent, which is the phone's own local day.
+- A measure over a stretch of time, such as a walking speed or a night's wrist temperature, counts at the moment it ended.
 - A night of sleep belongs to the local date you woke up on.
 - Screen time uses the app's own day, which runs from 04:00 to 04:00 by default (configurable on the phone under **Day starts at** on the **Screen Time** tab), so use after midnight counts toward the day before.
 
@@ -79,7 +80,7 @@ One row per install and payload source, from the payload ledger and from `record
 
 ### `dash.activity_days`
 
-Steps, distance and calories per day, from the `daily_totals` the phone computes. Health Connect and Apple Health count each stretch of time once even when a phone and a watch both record it, so this is the figure to use for steps per day. One row per install and day: when two payload sources wrote the same day, the newest build time wins.
+Steps, distance, calories, floors and daylight per day, from the `daily_totals` the phone computes. Health Connect and Apple Health count each stretch of time once even when a phone and a watch both record it, so this is the figure to use for steps per day. One row per install and day: when two payload sources wrote the same day, the newest build time wins.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -91,6 +92,33 @@ Steps, distance and calories per day, from the `daily_totals` the phone computes
 | `distance_m` | double precision | Meters |
 | `active_kcal` | double precision | Active energy, kcal |
 | `total_kcal` | double precision | Total energy, kcal |
+| `floors` | double precision | Floors climbed, about 3 meters of climb each. Health Connect holds it as a decimal; an iPhone sends whole flights |
+| `elevation_m` | double precision | Elevation gained, meters; descents do not subtract. Android only |
+| `wheelchair_pushes` | bigint | Wheelchair pushes. Android only |
+| `daylight_min` | double precision | Time in daylight, minutes, as an Apple Watch measures it. iPhone only |
+| `complete` | boolean | `day` is before today |
+
+A total is NULL on a day without it, and for a type that is switched off in the app.
+
+### `dash.ring_days`
+
+The Activity rings of an iPhone, from `activity_rings`: one row per install and day, each ring with its progress and its goal as Apple Health's own summary has them. A ring is closed when its progress reaches its goal. The phone sends a day again whenever it changed, and the newest payload's figures replace the stored day. A ring with neither a goal nor any progress is not sent and is NULL: an iPhone without an Apple Watch has a Move ring only.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `time` | timestamptz | Local midnight of `day` |
+| `day` | date | The phone's date for the rings |
+| `install` | text | |
+| `payload_source` | text | `healthkit_ios` |
+| `move_kcal` | double precision | Move ring: active energy, kcal |
+| `move_goal_kcal` | double precision | The Move goal of that day, kcal |
+| `move_min` | double precision | Move ring in minutes, from `move_minutes`: a Watch set up for a child counts Move in minutes, and then the two kcal columns are NULL |
+| `move_goal_min` | double precision | The Move goal of that day in minutes, from `move_goal_minutes` |
+| `exercise_min` | double precision | Exercise ring: minutes of brisk activity |
+| `exercise_goal_min` | double precision | The Exercise goal of that day, minutes |
+| `stand_h` | double precision | Stand ring: hours with at least a minute of standing |
+| `stand_goal_h` | double precision | The Stand goal of that day, hours |
+| `paused` | boolean | The rings were paused that day (iOS 18 and later) |
 | `complete` | boolean | `day` is before today |
 
 ### `dash.steps_hourly`
@@ -172,7 +200,7 @@ Every reading of the types below, one row per value. A blood pressure reading gi
 
 | Column | Type | Meaning |
 |---|---|---|
-| `time` | timestamptz | Moment of the reading |
+| `time` | timestamptz | Moment of the reading; for one over a stretch of time, its `end_time` |
 | `day` | date | Its local date |
 | `install` | text | |
 | `payload_source` | text | `health_connect` or `healthkit_ios` |
@@ -196,8 +224,14 @@ Every reading of the types below, one row per value. A blood pressure reading gi
 | `blood_glucose` | `blood_glucose` | mmol/L | `mmol_per_liter` |
 | `body_temperature`, `basal_body_temperature` | same as `type` | °C | `celsius` |
 | `skin_temperature` | `delta` (Android only) | °C | `delta_celsius` |
+| `sleeping_wrist_temperature` | `sleeping_wrist_temperature` (iPhone only) | °C | `celsius` |
+| `walking_speed` | `walking_speed` (iPhone only) | m/s | `meters_per_second` |
+| `walking_step_length` | `walking_step_length` (iPhone only) | m | `meters` |
+| `walking_asymmetry`, `walking_double_support`, `walking_steadiness` | same as `type` (iPhone only) | % | `percentage` |
 
-Health Connect stores heart rate variability as RMSSD and Apple Health as SDNN. They are different numbers, so keep them apart by `measure`: never average them together. The iPhone's skin temperature is an absolute wrist temperature rather than a change against a baseline, so it is left out.
+Health Connect stores heart rate variability as RMSSD and Apple Health as SDNN. They are different numbers, so keep them apart by `measure`: never average them together.
+
+Android's skin temperature is a change against a baseline, and an Apple Watch measures the wrist temperature itself over a night, so the two are separate types: `skin_temperature` and `sleeping_wrist_temperature`. A night's wrist temperature is on the date you woke up. Walking asymmetry is the share of a walk in which one foot stepped faster than the other, double support the share with both feet on the ground, and steadiness Apple Health's score from 0 to 100; the level Health names it by (`ok`, `low` or `very_low`) stays in the record's `classification`.
 
 ### `dash.measurement_days`
 
@@ -340,6 +374,8 @@ Every exercise session. A watch and a phone app often both record the same worko
 | `type_code` | text | `type` as sent: a Health Connect number such as `56`, or an iPhone name such as `running` |
 | `activity` | text | The Health Connect number turned into a name through `exercise_types`; iPhone names stay as they are; an unknown number becomes `other` |
 | `minutes` | double precision | `duration_seconds` in minutes, pauses included |
+| `active_kcal` | double precision | Active energy of the session, from `kcal`; NULL when the app or the workout has none |
+| `distance_m` | double precision | Distance of the session in meters, from `meters`; NULL when the app or the workout has none |
 
 ### `dash.exercise_types`
 
@@ -405,7 +441,7 @@ What is stored, per install, payload source, type and writing app.
 
 ### `dash.records_days`
 
-Stored records per type and local day. Day records count on their own date.
+Stored records per type and local day. Day records (`daily_totals`, `screen_time`, `activity_rings`) count on their own date.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -425,10 +461,10 @@ What is stored per install, payload source, type and writing app, from `records`
 | `install` | text | |
 | `payload_source` | text | |
 | `type` | text | The payload key, such as `heart_rate` |
-| `source_app` | text | The app that wrote it (the record's `source`); for a window, each app in its `sources` gets the window. NULL when the payload names none, as for `daily_totals` and `screen_time` |
+| `source_app` | text | The app that wrote it (the record's `source`); for a window, each app in its `sources` gets the window. NULL when the payload names none, as for `daily_totals`, `screen_time` and `activity_rings` |
 | `records` | bigint | Stored records |
 | `windows` | bigint | Stored windows |
-| `first_time` | timestamptz | Earliest record time or window start; for a day record (`daily_totals`, `screen_time`), local midnight of its date |
+| `first_time` | timestamptz | Earliest record time or window start; for a day record (`daily_totals`, `screen_time`, `activity_rings`), local midnight of its date |
 | `last_time` | timestamptz | Latest record time or window start, the same way |
 | `last_received` | timestamptz | When the receiver last stored one of them |
 
@@ -472,7 +508,7 @@ You rarely need these, but they explain the views.
 | `payload_source` | The payload's `source` |
 | `install` | The label from the webhook URL |
 | `seq`, `built_at` | The payload's `sequence` and `timestamp` |
-| `day` | The `date` of a day record (`daily_totals`, `screen_time`) |
+| `day` | The `date` of a day record (`daily_totals`, `screen_time`, `activity_rings`) |
 | `device` | The phone model of a screen time record |
 | `start_ts` | `start_time`, or `session_end_time` minus `duration_seconds`, else `ts` |
 | `received_at` | When the receiver last wrote the row |

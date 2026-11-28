@@ -1,8 +1,8 @@
 """Read-only MCP server for the Life Dashboard stack.
 
-Eight tools let a model read the history the stack keeps: the phones, what data each one
+Nine tools let a model read the history the stack keeps: the phones, what data each one
 has and which tools can answer from it, when each kind of data last arrived, totals per
-day, nights, workouts, a trend for one metric, and screen time. They read the dash views
+day, nights, workouts, an iPhone's Activity rings, a trend for one metric, and screen time. They read the dash views
 through queries.py, the same module the receiver's /api/ uses, as dash_ro: a database
 user that can only SELECT from the dash schema. There is no tool that writes and no tool
 that takes SQL.
@@ -37,7 +37,7 @@ import queries
 
 CONNINFO = os.environ.get("DASH_DATABASE_URL", "")
 MIN_TOKEN_LENGTH = 16
-MAX_DAYS = 92          # range of daily_summary, sleep_nights and workouts
+MAX_DAYS = 92          # range of daily_summary, sleep_nights, workouts and activity_rings
 MAX_ROWS = 200         # rows in one result
 MAX_WORKOUTS = 100
 TOP_APPS = 10
@@ -45,7 +45,7 @@ MAX_TYPES = 200        # type and source rows in data_catalog and sync_status
 
 # What each tool reads, named the way queries.Reader.catalog names it.
 TOOL_READS = {"daily_summary": "days", "sleep_nights": "sleep", "workouts": "workouts",
-              "screen_time": "screen_time", "trend": "metrics"}
+              "activity_rings": "rings", "screen_time": "screen_time", "trend": "metrics"}
 
 INSTRUCTIONS = """\
 Read-only access to one household's health and screen time history from Life Dashboard: \
@@ -150,8 +150,8 @@ def data_catalog(phone: Phone = None) -> CallToolResult:
     windows (series sent per time window), the apps that wrote it (sources), its first and
     last local day, and read=false when no tool reads it (the dashboards still show it).
     tools gives, per tool, what has data: the daily_summary fields, the day range of
-    sleep_nights, workouts and screen_time (null when there is none), and every trend metric
-    with its day range. Steps per day come from daily_totals, so raw steps records show
+    sleep_nights, workouts, activity_rings and screen_time (null when there is none), and
+    every trend metric with its day range. Steps per day come from daily_totals, so raw steps records show
     read=false. Call it before asking for a metric, to know whether and since when it
     exists."""
     def run(reader):
@@ -169,7 +169,7 @@ def data_catalog(phone: Phone = None) -> CallToolResult:
             lines.append(f"{p['phone']}: nothing stored yet")
             continue
         unread = sorted({t["type"] for t in p["types"] if not t["read"]})
-        lists = [name for name in ("sleep_nights", "workouts", "screen_time") if tools[name]]
+        lists = [name for name in ("sleep_nights", "workouts", "activity_rings", "screen_time") if tools[name]]
         line = (f"{p['phone']}: {len(p['types'])} types; daily_summary {len(tools['daily_summary'])} of"
                 f" {len(queries.DAY_FIELDS)} fields; trend {len(tools['trend'])} of {len(queries.METRICS)} metrics")
         if lists:
@@ -231,9 +231,11 @@ def sync_status(phone: Phone = None) -> CallToolResult:
 def daily_summary(from_date: Day, to_date: Day, phone: Phone = None) -> CallToolResult:
     """Totals per day, one row per phone and day: steps, distance_km, active_kcal,
     total_kcal, sleep_h and in_bed_h (the night that ended that morning), exercise_min and
-    workouts, screen_min (Android only), resting_hr (bpm) and weight_kg. Steps, distance
-    and calories are the phone's daily totals, counted once across phone and watch. null
-    means nothing was recorded. complete=false marks today, a running total. Dates are
+    workouts, screen_min (Android only), resting_hr (bpm), weight_kg, floors (floors
+    climbed), elevation_m and wheelchair_pushes (Android only) and daylight_min (minutes in
+    daylight, iPhone with an Apple Watch). Steps, distance, calories, floors, elevation,
+    pushes and daylight are the phone's daily totals, counted once across phone and watch.
+    null means nothing was recorded. complete=false marks today, a running total. Dates are
     inclusive, at most 92 days per call."""
     def run(reader):
         start, end = _range(from_date, to_date)
@@ -299,7 +301,8 @@ def sleep_nights(from_date: Day, to_date: Day, phone: Phone = None) -> CallToolR
 @server.tool(annotations=READ_ONLY)
 def workouts(from_date: Day, to_date: Day, phone: Phone = None) -> CallToolResult:
     """Every workout: day, start_time and end_time (local time), activity (such as running,
-    walking or biking), minutes and the app that recorded it. A workout that a watch and a
+    walking or biking), minutes, active_kcal and distance_km of the session (null when the
+    app or the workout has none) and the app that recorded it. A workout that a watch and a
     phone app both recorded is listed once. Dates are inclusive, at most 92 days and 100
     workouts per call."""
     def run(reader):
@@ -317,8 +320,49 @@ def workouts(from_date: Day, to_date: Day, phone: Phone = None) -> CallToolResul
         kinds[r["activity"]] = kinds.get(r["activity"], 0) + 1
     top = ", ".join(f"{k} {n}" for k, n in sorted(kinds.items(), key=lambda kv: (-kv[1], kv[0])))
     total = sum(r["minutes"] or 0 for r in rows)
-    summary = f"{len(rows)} workouts, {_num(total)} minutes in total: {top}."
+    summary = f"{len(rows)} workouts, {_num(total)} minutes in total"
+    kcal = [r["active_kcal"] for r in rows if r["active_kcal"] is not None]
+    if kcal:
+        summary += f", {_num(sum(kcal))} active kcal"
+    km = [r["distance_km"] for r in rows if r["distance_km"] is not None]
+    if km:
+        summary += f", {_num(sum(km), 1)} km"
+    summary += f": {top}."
     return _result(summary + _truncated(data["truncated"], MAX_WORKOUTS), data)
+
+
+@server.tool(annotations=READ_ONLY)
+def activity_rings(from_date: Day, to_date: Day, phone: Phone = None) -> CallToolResult:
+    """The Activity rings of an iPhone, one row per phone and day, each ring with its
+    progress and its goal: move_kcal and move_goal_kcal, exercise_min and exercise_goal_min,
+    stand_h and stand_goal_h (hours with at least a minute of standing). A ring is closed
+    when its progress reaches its goal. A Watch set up for a child counts Move in minutes:
+    move_min and move_goal_min. null means the ring has no goal and no progress: an iPhone
+    without an Apple Watch has a Move ring only. paused=true marks a day the rings were
+    paused. complete=false marks today, a running total. Android phones have no rings.
+    Dates are inclusive, at most 92 days per call."""
+    def run(reader):
+        start, end = _range(from_date, to_date)
+        p = reader.require_phone(phone)
+        rows, truncated = reader.rings(start, end, p, MAX_ROWS)
+        return {"from": start.isoformat(), "to": end.isoformat(), "phone": p, "timezone": reader.tz,
+                "rows": rows, "truncated": truncated}
+    data = _read(run)
+    lines = []
+    for name, rows in _by_phone(data["rows"]).items():
+        done = [r for r in rows if r["complete"] and not r["paused"]]
+        bits = [f"{name}: {len(rows)} days"]
+        for label, value, goal in (("Move", "move_kcal", "move_goal_kcal"), ("Move", "move_min", "move_goal_min"),
+                                   ("Exercise", "exercise_min", "exercise_goal_min"),
+                                   ("Stand", "stand_h", "stand_goal_h")):
+            with_goal = [r for r in done if r[value] is not None and r[goal]]
+            if with_goal:
+                closed = sum(1 for r in with_goal if r[value] >= r[goal])
+                bits.append(f"{label} closed on {closed} of {len(with_goal)} days")
+        lines.append(", ".join(bits))
+    summary = ("; ".join(lines) + " (closed days leave out today and paused days)." if lines
+               else f"No Activity rings from {data['from']} to {data['to']}. Rings come from iPhones only.")
+    return _result(summary + _truncated(data["truncated"], MAX_ROWS), data)
 
 
 @server.tool(annotations=READ_ONLY)
