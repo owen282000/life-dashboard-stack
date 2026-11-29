@@ -387,8 +387,64 @@ WINDOW w AS (PARTITION BY install ORDER BY day
 
 -- ---------------------------------------------------------------- sleep
 
--- Every session with its stage sums. A stage counts only when it was written by the
--- session's own source: iOS nights mix Watch stages with an iPhone in_bed sample.
+-- One timeline for a session, in which no moment counts twice. A phone's stages do not add up
+-- by themselves: an iPhone night holds the samples of every app and device that wrote it, and
+-- an app may write one asleep sample over the whole night next to its stages. So only the
+-- stages of the session's own source count (all of them when the session names none), and
+-- where two overlap the most specific wins: deep, REM, light, asleep, awake. in_bed and
+-- unknown are no stage of sleep. Touching pieces of one stage are one row.
+CREATE FUNCTION dash.sleep_timeline(stages jsonb, source text)
+RETURNS TABLE (stage text, start_time timestamptz, end_time timestamptz)
+LANGUAGE sql STABLE PARALLEL SAFE AS $$
+    WITH samples AS (
+        SELECT x.stage, x.priority, x.a, x.b
+        FROM (
+            SELECT CASE e ->> 'stage'
+                       WHEN 'light' THEN 'light' WHEN 'deep' THEN 'deep' WHEN 'rem' THEN 'rem'
+                       WHEN 'sleeping' THEN 'asleep'
+                       WHEN 'awake' THEN 'awake' WHEN 'awake_in_bed' THEN 'awake'
+                       WHEN 'out_of_bed' THEN 'awake'
+                   END AS stage,
+                   CASE e ->> 'stage'
+                       WHEN 'deep' THEN 0 WHEN 'rem' THEN 1 WHEN 'light' THEN 2 WHEN 'sleeping' THEN 3
+                       WHEN 'awake' THEN 4 WHEN 'awake_in_bed' THEN 4 WHEN 'out_of_bed' THEN 5
+                   END AS priority,
+                   coalesce(dash.ts(e ->> 'start_time'),
+                            dash.ts(e ->> 'end_time')
+                            - dash.num(e -> 'duration_seconds') * interval '1 second') AS a,
+                   coalesce(dash.ts(e ->> 'end_time'),
+                            dash.ts(e ->> 'start_time')
+                            + dash.num(e -> 'duration_seconds') * interval '1 second') AS b
+            FROM jsonb_array_elements(CASE WHEN jsonb_typeof(stages) = 'array'
+                                           THEN stages ELSE '[]'::jsonb END) e
+            WHERE source IS NULL OR coalesce(e ->> 'source', source) = source
+        ) x
+        WHERE x.stage IS NOT NULL AND x.b > x.a
+    ),
+    edges AS (SELECT a AS t FROM samples UNION SELECT b FROM samples),
+    spans AS (SELECT t AS a, lead(t) OVER (ORDER BY t) AS b FROM edges),
+    pieces AS (
+        SELECT p.a, p.b, w.stage
+        FROM spans p
+        CROSS JOIN LATERAL (
+            SELECT s.stage FROM samples s
+            WHERE s.a <= p.a AND s.b >= p.b
+            ORDER BY s.priority, s.stage LIMIT 1) w
+        WHERE p.b IS NOT NULL
+    ),
+    runs AS (
+        SELECT q.a, q.b, q.stage, count(*) FILTER (WHERE q.starts) OVER (ORDER BY q.a) AS run
+        FROM (
+            SELECT p.a, p.b, p.stage,
+                   (lag(p.stage) OVER (ORDER BY p.a) IS DISTINCT FROM p.stage
+                    OR lag(p.b) OVER (ORDER BY p.a) IS DISTINCT FROM p.a) AS starts
+            FROM pieces p
+        ) q
+    )
+    SELECT r.stage, min(r.a), max(r.b) FROM runs r GROUP BY r.run, r.stage ORDER BY min(r.a)
+$$;
+
+-- Every session with the sums of its timeline.
 CREATE VIEW dash.sleep_sessions AS
 SELECT s.id,
        s.install,
@@ -416,28 +472,59 @@ LEFT JOIN LATERAL (
            sum(x.hours) FILTER (WHERE x.stage = 'asleep') AS asleep,
            sum(x.hours) FILTER (WHERE x.stage = 'awake') AS awake
     FROM (
-        SELECT CASE e ->> 'stage'
-                   WHEN 'light' THEN 'light' WHEN 'deep' THEN 'deep' WHEN 'rem' THEN 'rem'
-                   WHEN 'sleeping' THEN 'asleep'
-                   WHEN 'awake' THEN 'awake' WHEN 'awake_in_bed' THEN 'awake'
-                   WHEN 'out_of_bed' THEN 'awake'
-               END AS stage,
-               coalesce(dash.num(e -> 'duration_seconds'),
-                        extract(epoch FROM dash.ts(e ->> 'end_time') - dash.ts(e ->> 'start_time'))
-                       ) / 3600 AS hours
-        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s.data -> 'stages') = 'array'
-                                       THEN s.data -> 'stages' ELSE '[]'::jsonb END) e
-        WHERE coalesce(e ->> 'source', s.source_app) IS NOT DISTINCT FROM s.source_app
+        SELECT t.stage, extract(epoch FROM t.end_time - t.start_time)::double precision / 3600 AS hours
+        FROM dash.sleep_timeline(s.data -> 'stages', s.source_app) t
     ) x
-    WHERE x.stage IS NOT NULL
 ) st ON true
 WHERE s.type = 'sleep' AND dash.num(s.data -> 'duration_seconds') IS NOT NULL;
 
--- The main session of each night: most hours asleep, then longest in bed.
+-- The main session of each night, in three steps.
+-- 1. A session without stages that overlaps one with stages is that night's time in bed, not a
+--    night of its own: an iPhone's in bed sample can go out before the Watch's stages do.
+-- 2. Sessions of one app that overlap are versions of one night, since nobody sleeps twice at
+--    once (Samsung Health writes a night up to three times). The version with the most detail
+--    speaks for it: stages, then deep plus REM, then hours asleep, then the longest in bed.
+-- 3. Of the nights that leaves, the one with the most hours asleep, then the longest in bed.
+-- Every window is partitioned by install and day, so a filter on either reaches the records.
 CREATE VIEW dash.sleep_main AS
-SELECT DISTINCT ON (install, day) *
-FROM dash.sleep_sessions
-ORDER BY install, day, asleep_h DESC NULLS LAST, in_bed_h DESC NULLS LAST, id DESC;
+SELECT DISTINCT ON (v.install, v.day)
+       v.id, v.install, v.payload_source, v.source_app, v.start_time, v.end_time, v.day,
+       v.in_bed_h, v.asleep_h, v.deep_h, v.light_h, v.rem_h, v.awake_h, v.has_stages
+FROM (
+    SELECT n.*,
+           row_number() OVER (PARTITION BY n.install, n.day, n.source_app, n.night
+                              ORDER BY n.has_stages DESC,
+                                       coalesce(n.deep_h, 0) + coalesce(n.rem_h, 0) DESC,
+                                       n.asleep_h DESC NULLS LAST, n.in_bed_h DESC NULLS LAST,
+                                       n.id DESC) AS version
+    FROM (
+        SELECT k.*,
+               count(*) FILTER (WHERE k.source_app IS NULL OR k.ended_before IS NULL
+                                      OR k.start_time >= k.ended_before)
+                   OVER (PARTITION BY k.install, k.day, k.source_app
+                         ORDER BY k.start_time, k.id) AS night
+        FROM (
+            SELECT c.*,
+                   max(c.end_time) OVER (PARTITION BY c.install, c.day, c.source_app
+                                         ORDER BY c.start_time, c.id
+                                         ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS ended_before
+            FROM (
+                SELECT e.*,
+                       max(e.end_time) FILTER (WHERE e.has_stages)
+                           OVER (PARTITION BY e.install, e.day ORDER BY e.start_time
+                                 RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS staged_until,
+                       min(e.start_time) FILTER (WHERE e.has_stages)
+                           OVER (PARTITION BY e.install, e.day ORDER BY e.start_time
+                                 RANGE BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING) AS staged_from
+                FROM dash.sleep_sessions e
+            ) c
+            WHERE c.has_stages
+               OR NOT coalesce(c.staged_until > c.start_time OR c.staged_from < c.end_time, false)
+        ) k
+    ) n
+) v
+WHERE v.version = 1
+ORDER BY v.install, v.day, v.asleep_h DESC NULLS LAST, v.in_bed_h DESC NULLS LAST, v.id DESC;
 
 CREATE VIEW dash.sleep_nights AS
 SELECT dash.day_start(m.day) AS "time",
@@ -475,26 +562,16 @@ LEFT JOIN LATERAL (
 ) hr ON true;
 
 CREATE VIEW dash.sleep_stages AS
-SELECT dash.ts(e ->> 'start_time') AS "time",
+SELECT t.start_time AS "time",
        m.day,
        m.install,
-       CASE e ->> 'stage'
-           WHEN 'light' THEN 'light' WHEN 'deep' THEN 'deep' WHEN 'rem' THEN 'rem'
-           WHEN 'sleeping' THEN 'asleep'
-           WHEN 'awake' THEN 'awake' WHEN 'awake_in_bed' THEN 'awake' WHEN 'out_of_bed' THEN 'awake'
-       END AS stage,
-       dash.ts(e ->> 'start_time') AS start_time,
-       dash.ts(e ->> 'end_time') AS end_time,
-       coalesce(dash.num(e -> 'duration_seconds'),
-                extract(epoch FROM dash.ts(e ->> 'end_time') - dash.ts(e ->> 'start_time'))) / 60
-           AS minutes
+       t.stage,
+       t.start_time,
+       t.end_time,
+       extract(epoch FROM t.end_time - t.start_time)::double precision / 60 AS minutes
 FROM dash.sleep_main m
 JOIN records s ON s.id = m.id
-CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(s.data -> 'stages') = 'array'
-                                             THEN s.data -> 'stages' ELSE '[]'::jsonb END) e
-WHERE coalesce(e ->> 'source', s.source_app) IS NOT DISTINCT FROM s.source_app
-  AND e ->> 'stage' IN ('light', 'deep', 'rem', 'sleeping', 'awake', 'awake_in_bed', 'out_of_bed')
-  AND dash.ts(e ->> 'start_time') IS NOT NULL;
+CROSS JOIN LATERAL dash.sleep_timeline(s.data -> 'stages', s.source_app) t;
 
 -- ---------------------------------------------------------------- workouts
 
