@@ -128,6 +128,10 @@ def test_sleep_nights_and_workouts(sample_dsn):
     assert phones == {"demo-android", "demo-iphone"}
     night = data["rows"][0]
     assert night["bedtime"].endswith(("+01:00", "+02:00")) and night["asleep_h"] > 3
+    # Some sample nights of the iPhone carry an asleep sample over the whole night next to the
+    # stages, and their time in bed as a session of its own: no night is longer for it.
+    iphone = [r for r in data["rows"] if r["phone"] == "demo-iphone"]
+    assert len(iphone) >= 13 and all(r["has_stages"] and r["asleep_h"] <= r["in_bed_h"] + 0.02 for r in iphone)
     result = call("workouts", {"from_date": start, "to_date": end, "phone": "demo-iphone"})
     data = ok(result)
     assert data["rows"] and all(r["phone"] == "demo-iphone" for r in data["rows"])

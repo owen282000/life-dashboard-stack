@@ -64,6 +64,105 @@ def test_two_sources_on_one_night_give_one_main_session(db):
     assert rows == [("watch", 7.0)]
 
 
+def tracker_night():
+    """An iPhone night from a tracker app that writes one asleep sample over the whole night and
+    its stages over the same hours, next to the iPhone's own in bed sample (ha#101)."""
+    app = "Sleep Tracker"
+    stages = [
+        stage("in_bed", "2026-10-03T20:30:00Z", "2026-10-04T05:30:00Z", 32400, "iPhone", "A"),
+        stage("sleeping", "2026-10-03T21:00:00Z", "2026-10-04T05:00:00Z", 28800, app, "B"),
+        stage("light", "2026-10-03T21:00:00Z", "2026-10-03T23:00:00Z", 7200, app, "C"),
+        stage("deep", "2026-10-03T23:00:00Z", "2026-10-04T00:30:00Z", 5400, app, "D"),
+        stage("awake", "2026-10-04T00:30:00Z", "2026-10-04T01:00:00Z", 1800, app, "E"),
+        stage("rem", "2026-10-04T01:00:00Z", "2026-10-04T02:30:00Z", 5400, app, "F"),
+    ]
+    return {"session_end_time": "2026-10-04T05:30:00Z", "duration_seconds": 32400,
+            "stages": stages, "uuid": "N", "source": app}
+
+
+def test_overlapping_stages_of_one_source_count_every_moment_once(db):
+    post(db, envelope(None, source="healthkit_ios", sleep=[tracker_night()]))
+    row = query(db, "SELECT asleep_h, deep_h, light_h, rem_h, awake_h, in_bed_h FROM dash.sleep_nights")[0]
+    # 8 hours from 21:00 to 05:00, not 13 hours of records added up. The asleep sample also covers
+    # the half hour the stages call awake, and asleep is the more specific of the two.
+    assert row == (8.0, 1.5, 2.0, 1.5, 0.0, 9.0)
+    stages = query(db, "SELECT stage, start_time::text, end_time::text, minutes FROM dash.sleep_stages ORDER BY time")
+    assert stages == [("light", "2026-10-03 21:00:00+00", "2026-10-03 23:00:00+00", 120.0),
+                      ("deep", "2026-10-03 23:00:00+00", "2026-10-04 00:30:00+00", 90.0),
+                      ("asleep", "2026-10-04 00:30:00+00", "2026-10-04 01:00:00+00", 30.0),
+                      ("rem", "2026-10-04 01:00:00+00", "2026-10-04 02:30:00+00", 90.0),
+                      ("asleep", "2026-10-04 02:30:00+00", "2026-10-04 05:00:00+00", 150.0)]
+
+
+def test_time_in_bed_sent_before_the_stages_is_not_a_night_of_its_own(db):
+    # The iPhone's in bed sample reaches the app first and goes out as a session of its own. The
+    # night with the Watch's stages follows under another uuid, and both stay stored.
+    in_bed = stage("in_bed", "2026-10-03T16:30:00Z", "2026-10-04T05:30:00Z", 46800, "iPhone", "A")
+    post(db, envelope(None, source="healthkit_ios", sleep=[
+        {"session_end_time": "2026-10-04T05:30:00Z", "duration_seconds": 46800, "stages": [in_bed],
+         "uuid": "first", "source": "iPhone"}]))
+    night = ios_night()
+    night["stages"][0] = in_bed
+    post(db, envelope(None, source="healthkit_ios", sleep=[night]))
+    assert query(db, "SELECT count(*) FROM dash.sleep_sessions") == [(2,)]
+    assert query(db, "SELECT source_app, asleep_h, has_stages FROM dash.sleep_nights") == \
+        [("Apple Watch", pytest.approx(7.5), True)]
+
+
+def test_stages_touching_and_overlapping_merge_into_one_timeline(db):
+    post(db, envelope(1, sleep=[{
+        "session_end_time": "2026-10-04T06:00:00Z", "duration_seconds": 28800, "uuid": "s", "source": "app",
+        "stages": [stage("light", "2026-10-03T22:00:00Z", "2026-10-04T00:00:00Z", 7200),
+                   stage("light", "2026-10-04T00:00:00Z", "2026-10-04T02:00:00Z", 7200),
+                   # Deep wins the hour both claim, awake loses it.
+                   stage("deep", "2026-10-04T01:00:00Z", "2026-10-04T03:00:00Z", 7200),
+                   stage("awake_in_bed", "2026-10-04T02:30:00Z", "2026-10-04T03:30:00Z", 3600),
+                   stage("unknown", "2026-10-04T03:00:00Z", "2026-10-04T06:00:00Z", 10800)]}]))
+    assert query(db, "SELECT asleep_h, light_h, deep_h, rem_h, awake_h FROM dash.sleep_nights") == \
+        [(5.0, 3.0, 2.0, 0.0, 0.5)]
+    assert query(db, "SELECT stage, minutes FROM dash.sleep_stages ORDER BY time") == \
+        [("light", 180.0), ("deep", 120.0), ("awake", 30.0)]
+
+
+def test_session_without_a_source_counts_every_stage_once(db):
+    # An older iPhone app named no source on the session, only on its stages.
+    night = ios_night()
+    del night["source"]
+    post(db, envelope(None, source="healthkit_ios", sleep=[night]))
+    assert query(db, "SELECT asleep_h, awake_h, has_stages FROM dash.sleep_nights") == \
+        [(pytest.approx(7.5 + 1 / 6), pytest.approx(0.5), True)]
+
+
+def test_versions_of_one_night_from_one_app_keep_the_detailed_one(db):
+    # Samsung Health writes a night up to three times from the same start: a part of it, the night
+    # with its stages, and a rougher estimate that claims more sleep.
+    post(db, envelope(1, sleep=[
+        {"session_end_time": "2026-10-04T01:00:00Z", "duration_seconds": 10800, "uuid": "part", "source": "shealth",
+         "stages": [stage("light", "2026-10-03T22:00:00Z", "2026-10-04T01:00:00Z", 10800)]},
+        {"session_end_time": "2026-10-04T06:00:00Z", "duration_seconds": 28800, "uuid": "night", "source": "shealth",
+         "stages": [stage("light", "2026-10-03T22:00:00Z", "2026-10-04T01:00:00Z", 10800),
+                    stage("deep", "2026-10-04T01:00:00Z", "2026-10-04T03:00:00Z", 7200),
+                    stage("awake", "2026-10-04T03:00:00Z", "2026-10-04T04:00:00Z", 3600),
+                    stage("rem", "2026-10-04T04:00:00Z", "2026-10-04T06:00:00Z", 7200)]},
+        {"session_end_time": "2026-10-04T06:00:00Z", "duration_seconds": 28800, "uuid": "rough", "source": "shealth",
+         "stages": [stage("sleeping", "2026-10-03T22:00:00Z", "2026-10-04T06:00:00Z", 28800)]},
+    ]))
+    assert query(db, "SELECT asleep_h, deep_h, rem_h FROM dash.sleep_nights") == [(7.0, 2.0, 2.0)]
+    assert query(db, "SELECT count(*) FROM dash.sleep_stages") == [(4,)]
+
+
+def test_nap_with_stages_does_not_replace_a_night_without(db):
+    # Two Health Connect apps: a watch that wrote an afternoon nap with stages, and an app that
+    # wrote the night as a session without stages. The night is still the longer sleep.
+    post(db, envelope(1, sleep=[
+        {"session_end_time": "2026-10-04T06:00:00Z", "duration_seconds": 27000, "uuid": "night", "source": "app",
+         "stages": []},
+        {"session_end_time": "2026-10-04T14:00:00Z", "duration_seconds": 3600, "uuid": "nap", "source": "watch",
+         "stages": [stage("light", "2026-10-04T13:00:00Z", "2026-10-04T14:00:00Z", 3600)]},
+    ]))
+    assert query(db, "SELECT source_app, asleep_h, has_stages FROM dash.sleep_nights") == [("app", 7.5, False)]
+
+
 def test_hr_low_and_avg_inside_the_main_session(db):
     hr = [{"bpm": 50 if 2 <= h <= 3 else 60, "time": f"2026-10-04T{h:02d}:{m:02d}:00Z",
            "uuid": f"r#{h}{m}", "source": "w"} for h in range(0, 9) for m in (0, 5)]

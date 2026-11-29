@@ -279,6 +279,17 @@ def health_records(person, days):
                 stages.insert(0, {"stage": "in_bed", "start_time": iso(start - timedelta(minutes=14)),
                                   "end_time": iso(end + timedelta(minutes=6)), "duration_seconds": dur + 20 * 60,
                                   "uuid": stable_uuid(person.seed, "inbed", d, upper=True), "source": phone})
+                if d.toordinal() % 5 == 0:
+                    # Some nights the Watch also has one asleep sample over the whole night, next
+                    # to its stages, and the in-bed sample went out before any of them as a
+                    # session of its own. Neither may add to the night.
+                    stages.append({"stage": "sleeping", "start_time": iso(start), "end_time": iso(end),
+                                   "duration_seconds": dur, "source": watch,
+                                   "uuid": stable_uuid(person.seed, "asleep", d, upper=True)})
+                    out["sleep"].append({"session_end_time": stages[0]["end_time"],
+                                         "duration_seconds": dur + 20 * 60, "stages": [stages[0]],
+                                         "uuid": stable_uuid(person.seed, "inbed-session", d, upper=True),
+                                         "source": phone})
             out["sleep"].append({"session_end_time": iso(end), "duration_seconds": dur, "stages": stages,
                                  "uuid": stable_uuid(person.seed, "sleep", d, upper=ios), "source": watch})
             # Overnight readings the watch takes.

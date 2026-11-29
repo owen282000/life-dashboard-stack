@@ -13,6 +13,14 @@ Every release of the Life Dashboard Stack and what changed in it. The format fol
 - Thirteen metrics for `/api/series`, `/api/trend` and the `trend` tool: `floors`, `elevation_m`, `wheelchair_pushes`, `daylight_min`, `move_kcal`, `ring_exercise_min`, `stand_h`, `wrist_temperature`, `walking_speed`, `walking_step_length`, `walking_asymmetry`, `walking_double_support` and `walking_steadiness`. The catalog (`/api/catalog`, `data_catalog`) says which of them a phone has data for, and gives the days of its rings.
 - The sample data has floors for both phones, elevation for the Android phone, and rings, daylight, the walking measures and wrist temperature for the iPhone.
 
+### Fixed
+
+- A night's hours asleep no longer count the same time twice. The stages of a night were added up as they came, so an app that writes one asleep sample over the whole night next to its stages gave a night of 13 hours where the phone showed 8. They are now laid on one timeline first, on which every moment counts once and the most specific stage has it: deep, REM, light, asleep, then awake. `dash.sleep_stages` has that timeline, so the stages in **Latest night by stage** no longer overlap either.
+- An iPhone's time in bed that was sent before the stages of the same night is no longer taken for the night itself, with the hours in bed as hours asleep. A session without stages that overlaps one with stages is never the main session.
+- When one app wrote a night more than once, as Samsung Health does, the version with stages speaks for the night instead of the one that claims the most sleep. A session that names no source keeps all its stages instead of none.
+- All of this is in the views, so stored nights are right from the first start after the upgrade. Reported in [life-dashboard-ha#101](https://github.com/owen282000/life-dashboard-ha/discussions/101).
+- The sample data has such nights for the iPhone: an asleep sample over the whole night next to the stages, and the time in bed as a session of its own.
+
 ### Changed
 
 - The pairing page, the pairing code in the terminal and `install.sh` call the app Life Dashboard, the name the apps now use themselves. The README gives the store prices.

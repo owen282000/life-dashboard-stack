@@ -56,6 +56,7 @@ Avoid `current_date`, `$__timeGroup` for days, and the session time zone: they u
 | `dash.days(from, to)` | table of `day` date, `time` timestamptz | Every local date from `from` to `to`, for a calendar without gaps: `SELECT * FROM dash.days($__timeFrom(), $__timeTo())` |
 | `dash.num(jsonb)` | double precision | A JSON number, or NULL for anything else |
 | `dash.ts(text)` | timestamptz | An ISO 8601 timestamp, or NULL when the text is not one |
+| `dash.sleep_timeline(stages, source)` | table of `stage` text, `start_time` and `end_time` timestamptz | A sleep record's `stages` as one timeline in which no moment counts twice, by the rules under [Sleep](#sleep) |
 
 ## Installs
 
@@ -275,9 +276,10 @@ Weight per day. A weighing that two apps wrote (the same moment and the same wei
 One night per install and wake date, using the main session of that night.
 
 - **Start and night:** a session starts at `session_end_time` minus `duration_seconds`, and belongs to the local date of `session_end_time`.
-- **Which stages count:** a stage counts only when its own `source` (or, without one, the session's) is the session's source. iPhone nights mix Apple Watch stages with an iPhone in-bed sample, and only the Watch's stages count.
+- **Which stages count:** a stage counts only when its own `source` (or, without one, the session's) is the session's source. iPhone nights mix Apple Watch stages with an iPhone in-bed sample, and only the Watch's stages count. A session that names no source keeps every stage.
+- **No moment counts twice:** the stages that count are laid on one timeline before they are added up. Where two overlap, say an asleep sample over the whole night next to the stages of the same hours, the most specific one has that time: deep, then REM, light, asleep, awake.
 - **Stage names:** `light`, `deep` and `rem` stay as they are; `sleeping` becomes `asleep`; `awake`, `awake_in_bed` and `out_of_bed` become `awake`; `in_bed` and `unknown` are in no sum.
-- **Main session:** of all sessions with the same wake date, the one with the most hours asleep, then the longest in bed. Two apps that both wrote the night therefore count once.
+- **Main session:** of all sessions with the same wake date, the one with the most hours asleep, then the longest in bed. Two apps that both wrote the night therefore count once. Before that choice, sessions of one app that overlap are versions of one night, and the one with the most detail speaks for it (stages, then deep plus REM, then hours asleep, then the longest in bed). A session without stages that overlaps one with stages is that night's time in bed and never the main session.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -289,7 +291,7 @@ One night per install and wake date, using the main session of that night.
 | `start_time` | timestamptz | When the session started |
 | `end_time` | timestamptz | When it ended |
 | `in_bed_h` | double precision | `duration_seconds` in hours |
-| `asleep_h` | double precision | Light, deep, REM and asleep stages in hours; without stages, `in_bed_h` |
+| `asleep_h` | double precision | Light, deep, REM and asleep time on the night's timeline, in hours; without stages, `in_bed_h` |
 | `deep_h` | double precision | Deep sleep, hours; NULL without stages |
 | `light_h` | double precision | Light sleep, hours; NULL without stages |
 | `rem_h` | double precision | REM sleep, hours; NULL without stages |
@@ -303,11 +305,11 @@ One night per install and wake date, using the main session of that night.
 
 ### `dash.sleep_stages`
 
-The stages of each night's main session, for a hypnogram. The same source rule applies; `in_bed` and `unknown` are left out.
+The timeline of each night's main session, for a hypnogram: its stages in order, none overlapping, and touching stretches of one stage as one row. The same source rule applies; `in_bed` and `unknown` are left out.
 
 | Column | Type | Meaning |
 |---|---|---|
-| `time` | timestamptz | Start of the stage |
+| `time` | timestamptz | Start of the stretch |
 | `day` | date | Local wake date of the night |
 | `install` | text | |
 | `stage` | text | `deep`, `light`, `rem`, `asleep` or `awake` |
