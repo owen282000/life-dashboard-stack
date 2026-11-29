@@ -2,7 +2,7 @@
 # the data (see tools/pg-guard.sh). The upgrade script that moves that data over ships in
 # the image too, for installs without a clone of the repository.
 # Build from the repository root: docker build -f db/Dockerfile .
-FROM postgres:18.6-alpine
+FROM postgres:18.7-alpine
 LABEL org.opencontainers.image.title="Life Dashboard database" \
       org.opencontainers.image.description="Postgres for the Life Dashboard Stack, with a guard for data left in a Postgres 16 volume" \
       org.opencontainers.image.source="https://github.com/owen282000/life-dashboard-stack" \
