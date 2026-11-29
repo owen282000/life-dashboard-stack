@@ -135,7 +135,7 @@ On Android, [Google Play](https://play.google.com/store/apps/details?id=com.owen
 What you need:
 
 - **A machine for the stack**: Docker with Compose 2.20 or newer, or Podman 4.7 or newer, on a machine your phone can reach (the same network, or a VPN).
-- **A phone**: Android 9 or newer with Health Connect (Android 8.0 is enough for screen time alone), or an iPhone on iOS 17 or newer. Pairing with a QR code needs the Android app 1.16.0 or the iPhone app 1.4.0 or newer.
+- **A phone**: Android 9 or newer with Health Connect (Android 8.0 is enough for screen time alone), or an iPhone on iOS 17 or newer. Pairing with a QR code needs the Android app 1.16.0 or the iPhone app 1.4.0 or newer; calories and distance per workout, floors, and an iPhone's Activity rings, daylight and walking measures need the Android app 1.36.0 or the iPhone app 1.15.0.
 - **Something that fills it**: your watch or fitness app must write to Health Connect or Apple Health. The app sends what is in there.
 - **No Home Assistant**: the app sends straight to the stack. If you run Home Assistant too, the same app can send to both.
 

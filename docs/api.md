@@ -138,7 +138,7 @@ curl -H "Authorization: Bearer $API_TOKEN" \
 
 ### `GET /api/workouts`
 
-Parameters: `from`, `to`, `phone`. Every workout from `dash.workouts`, in order of its start: `day`, `start_time`, `end_time`, `activity`, `minutes`, `active_kcal`, `distance_km` and `source_app`. `active_kcal` and `distance_km` are the session's own active energy and distance; they are `null` for a workout without them and for workouts stored before the apps sent them. A workout that a watch and a phone app both recorded is listed once.
+Parameters: `from`, `to`, `phone`. Every workout from `dash.workouts`, in order of its start: `day`, `start_time`, `end_time`, `activity`, `minutes`, `active_kcal`, `distance_km` and `source_app`. `active_kcal` and `distance_km` are the session's own active energy and distance; they are `null` for a workout without them and for workouts stored before the apps sent them (Android 1.36.0, iPhone 1.15.0). A workout that a watch and a phone app both recorded is listed once.
 
 ```bash
 curl -H "Authorization: Bearer $API_TOKEN" "http://localhost:8080/api/workouts?from=2026-10-15&to=2026-10-15"
