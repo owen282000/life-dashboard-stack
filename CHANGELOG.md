@@ -4,27 +4,30 @@ Every release of the Life Dashboard Stack and what changed in it. The format fol
 
 ## [Unreleased]
 
-### Added
-
-- Calories and distance per workout. The apps can send `kcal` (active energy) and `meters` (distance) with an `exercise` session; `dash.workouts` shows them as `active_kcal` and `distance_m`, and `/api/workouts` and the MCP tool `workouts` return `active_kcal` and `distance_km`, with both totals in the tool's summary. In the Activity dashboard the Workouts table has a Calories and a Distance column, and two new panels, Workout calories per week and Workout distance per week, show both by activity. A workout without the fields, and every workout stored before, has them empty; nothing else changes, and the views pick the columns up at the next start.
-- An iPhone's Activity rings. The app sends them as `activity_rings`, one item per day without a record ID, and until now the receiver skipped them. It stores one row per phone and date, and a newer payload replaces the day. The view `dash.ring_days` has the progress and the goal of the Move, Exercise and Stand ring, `GET /api/rings` and the MCP tool `activity_rings` return them, and the Activity dashboard shows each ring per day against its goal.
-- Floors, elevation, wheelchair pushes and daylight per day, from the daily totals the apps now send: `dash.activity_days` has `floors`, `elevation_m`, `wheelchair_pushes` and `daylight_min`, `/api/days` and the `daily_summary` tool carry them, and the Activity dashboard has the panels **Floors per day** and **Daylight per day**.
-- An iPhone's walking speed, step length, asymmetry, double support and steadiness, and its wrist temperature during sleep, in `dash.measurements` and `dash.measurement_days`.
-- Thirteen metrics for `/api/series`, `/api/trend` and the `trend` tool: `floors`, `elevation_m`, `wheelchair_pushes`, `daylight_min`, `move_kcal`, `ring_exercise_min`, `stand_h`, `wrist_temperature`, `walking_speed`, `walking_step_length`, `walking_asymmetry`, `walking_double_support` and `walking_steadiness`. The catalog (`/api/catalog`, `data_catalog`) says which of them a phone has data for, and gives the days of its rings.
-- An iPhone's breathing disturbances, Apple Health's figure for how often breathing was interrupted during sleep (Apple Watch, iOS 18 and later). The app sends one `breathing_disturbances` record per night; it is a measure in `dash.measurements` and `dash.measurement_days` on the date you woke up, in events per hour of sleep, the metric `breathing_disturbances` for `/api/series`, `/api/trend` and the `trend` tool, in the catalog, and the panel **Breathing disturbances** in the Sleep dashboard. The sample data has them for the iPhone.
-- The sample data has floors for both phones, elevation for the Android phone, and rings, daylight, the walking measures and wrist temperature for the iPhone.
+## [1.3.0] - 2026-11-29
 
 ### Fixed
 
 - A night's hours asleep no longer count the same time twice. The stages of a night were added up as they came, so an app that writes one asleep sample over the whole night next to its stages gave a night of 13 hours where the phone showed 8. They are now laid on one timeline first, on which every moment counts once and the most specific stage has it: deep, REM, light, asleep, then awake. `dash.sleep_stages` has that timeline, so the stages in **Latest night by stage** no longer overlap either.
 - An iPhone's time in bed that was sent before the stages of the same night is no longer taken for the night itself, with the hours in bed as hours asleep. A session without stages that overlaps one with stages is never the main session.
 - When one app wrote a night more than once, as Samsung Health does, the version with stages speaks for the night instead of the one that claims the most sleep. A session that names no source keeps all its stages instead of none.
-- All of this is in the views, so stored nights are right from the first start after the upgrade. Reported in [life-dashboard-ha#101](https://github.com/owen282000/life-dashboard-ha/discussions/101).
+- All of this is in the views, so the nights you already stored show the right hours from the first start after the upgrade, and there is nothing to send again from the phone. Reported in [life-dashboard-ha#101](https://github.com/owen282000/life-dashboard-ha/discussions/101).
 - The sample data has such nights for the iPhone: an asleep sample over the whole night next to the stages, and the time in bed as a session of its own.
+
+### Added
+
+- Calories and distance per workout. The Android app from 1.36.0 and the iPhone app from 1.15.0 send `kcal` (active energy) and `meters` (distance) with an `exercise` session; `dash.workouts` shows them as `active_kcal` and `distance_m`, and `/api/workouts` and the MCP tool `workouts` return `active_kcal` and `distance_km`, with both totals in the tool's summary. In the Activity dashboard the Workouts table has a Calories and a Distance column, and two new panels, Workout calories per week and Workout distance per week, show both by activity. A workout without the fields, and every workout stored before, has them empty; nothing else changes, and the views pick the columns up at the next start.
+- An iPhone's Activity rings. The iPhone app sends them from 1.15.0 as `activity_rings`, one item per day without a record ID, and until now the receiver skipped them. It stores one row per phone and date, and a newer payload replaces the day. The view `dash.ring_days` has the progress and the goal of the Move, Exercise and Stand ring, `GET /api/rings` and the MCP tool `activity_rings` return them, and the Activity dashboard shows each ring per day against its goal.
+- Floors, elevation, wheelchair pushes and daylight per day, from the daily totals the Android app sends from 1.36.0 and the iPhone app from 1.15.0: `dash.activity_days` has `floors`, `elevation_m`, `wheelchair_pushes` and `daylight_min`, `/api/days` and the `daily_summary` tool carry them, and the Activity dashboard has the panels **Floors per day** and **Daylight per day**.
+- An iPhone's walking speed, step length, asymmetry, double support and steadiness, and its wrist temperature during sleep, in `dash.measurements` and `dash.measurement_days`, from the iPhone app 1.15.0.
+- Thirteen metrics for `/api/series`, `/api/trend` and the `trend` tool: `floors`, `elevation_m`, `wheelchair_pushes`, `daylight_min`, `move_kcal`, `ring_exercise_min`, `stand_h`, `wrist_temperature`, `walking_speed`, `walking_step_length`, `walking_asymmetry`, `walking_double_support` and `walking_steadiness`. The catalog (`/api/catalog`, `data_catalog`) says which of them a phone has data for, and gives the days of its rings.
+- An iPhone's breathing disturbances, Apple Health's figure for how often breathing was interrupted during sleep (Apple Watch, iOS 18 and later). The iPhone app sends one `breathing_disturbances` record per night from 1.15.0; it is a measure in `dash.measurements` and `dash.measurement_days` on the date you woke up, in events per hour of sleep, the metric `breathing_disturbances` for `/api/series`, `/api/trend` and the `trend` tool, in the catalog, and the panel **Breathing disturbances** in the Sleep dashboard. The sample data has them for the iPhone.
+- The sample data has floors for both phones, elevation for the Android phone, and rings, daylight, the walking measures and wrist temperature for the iPhone.
 
 ### Changed
 
 - The pairing page, the pairing code in the terminal and `install.sh` call the app Life Dashboard, the name the apps now use themselves. The README gives the store prices.
+- The receiver and the MCP server run on Python 3.15.2, with psycopg 3.3.9.
 
 ## [1.2.3] - 2026-11-20
 
@@ -158,7 +161,8 @@ Everything the stack did before it had version numbers, now part of 1.0.0:
 - A day's totals and screen time replace the older figure for that day instead of adding a row.
 - The pinned versions of Postgres, Grafana, Python and the receiver's packages are kept current by Dependabot, and CI runs the receiver's tests against a real Postgres.
 
-[Unreleased]: https://github.com/owen282000/life-dashboard-stack/compare/1.2.3...HEAD
+[Unreleased]: https://github.com/owen282000/life-dashboard-stack/compare/1.3.0...HEAD
+[1.3.0]: https://github.com/owen282000/life-dashboard-stack/compare/1.2.3...1.3.0
 [1.2.3]: https://github.com/owen282000/life-dashboard-stack/compare/1.2.2...1.2.3
 [1.2.2]: https://github.com/owen282000/life-dashboard-stack/compare/1.2.1...1.2.2
 [1.2.1]: https://github.com/owen282000/life-dashboard-stack/compare/1.2.0...1.2.1
