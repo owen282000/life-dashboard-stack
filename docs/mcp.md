@@ -56,7 +56,7 @@ demo-android: steps mean 8,596 steps per day from 2026-09-18 to 2026-10-15 (28 d
 `data_catalog` on the demo data, `{}`:
 
 ```
-demo-android: 17 types; daily_summary 13 of 15 fields; trend 23 of 36 metrics; sleep_nights, workouts, screen_time have data; only on the dashboards: elevation_gained, floors_climbed, skin_temperature, steps; demo-iphone: 22 types; daily_summary 12 of 15 fields; trend 31 of 36 metrics; sleep_nights, workouts, activity_rings have data; only on the dashboards: floors_climbed, steps, time_in_daylight.
+demo-android: 17 types; daily_summary 13 of 15 fields; trend 23 of 37 metrics; sleep_nights, workouts, screen_time have data; only on the dashboards: elevation_gained, floors_climbed, skin_temperature, steps; demo-iphone: 23 types; daily_summary 12 of 15 fields; trend 32 of 37 metrics; sleep_nights, workouts, activity_rings have data; only on the dashboards: floors_climbed, steps, time_in_daylight.
 ```
 
 ```json

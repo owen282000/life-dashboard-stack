@@ -166,10 +166,11 @@ def test_new_record_types_are_stored_as_they_arrive(db):
         "walking_double_support": [{"percentage": 28.4, **span, "uuid": "W4", "source": "iPhone"}],
         "walking_steadiness": [{"percentage": 93.1, "classification": "ok", **span, "uuid": "W5"}],
         "sleeping_wrist_temperature": [{"celsius": 35.92, **span, "uuid": "T1", "source": "Apple Watch"}],
+        "breathing_disturbances": [{"count": 3.4, **span, "uuid": "B1", "source": "Apple Watch"}],
     }
     assert post(db, envelope(1, **android), install="pixel")["stored"] == 7
     assert post(db, envelope(None, source="healthkit_ios", **iphone), install="iphone") == {
-        "stored": 8, "buckets": 0, "deleted": 0, "skipped": 0}
+        "stored": 9, "buckets": 0, "deleted": 0, "skipped": 0}
     stored = dict(query(db, "SELECT type, count(*)::int FROM records GROUP BY type"))
     assert stored == {**{key: 1 for key in android | iphone}, "floors_climbed": 2}
     plan = query(db, "SELECT start_ts, ts, data -> 'blocks' -> 0 ->> 'repetitions' FROM records"

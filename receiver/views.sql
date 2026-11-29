@@ -329,6 +329,7 @@ FROM (VALUES
     ('basal_body_temperature', 'basal_body_temperature', 'celsius', '°C', NULL),
     ('skin_temperature', 'delta', 'delta_celsius', '°C', 'health_connect'),
     ('sleeping_wrist_temperature', 'sleeping_wrist_temperature', 'celsius', '°C', NULL),
+    ('breathing_disturbances', 'breathing_disturbances', 'count', 'events/h', NULL),
     ('walking_speed', 'walking_speed', 'meters_per_second', 'm/s', NULL),
     ('walking_step_length', 'walking_step_length', 'meters', 'm', NULL),
     ('walking_asymmetry', 'walking_asymmetry', 'percentage', '%', NULL),

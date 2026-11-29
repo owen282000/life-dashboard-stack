@@ -209,7 +209,11 @@ def test_data_catalog(sample_dsn):
     assert iphone["tools"]["daily_summary"][-2:] == ["floors", "daylight_min"]
     assert android["tools"]["activity_rings"] is None
     assert iphone["tools"]["activity_rings"][1] == stack_today().isoformat()
-    assert {"move_kcal", "stand_h", "walking_steadiness", "wrist_temperature"} <= set(iphone["tools"]["trend"])
+    assert {"move_kcal", "stand_h", "walking_steadiness", "wrist_temperature",
+            "breathing_disturbances"} <= set(iphone["tools"]["trend"])
+    assert "breathing_disturbances" not in android["tools"]["trend"]
+    data = ok(call("trend", {"metric": "breathing_disturbances", "days": 7, "phone": "demo-iphone"}))
+    assert data["phones"][0]["unit"] == "events/h" and data["phones"][0]["period"]["days_with_data"] == 7
     assert android["tools"]["screen_time"][1] == stack_today().isoformat()
     assert "hrv_rmssd" in android["tools"]["trend"] and "hrv_sdnn" not in android["tools"]["trend"]
     assert "hrv_sdnn" in iphone["tools"]["trend"] and "hrv_rmssd" not in iphone["tools"]["trend"]
@@ -219,7 +223,8 @@ def test_data_catalog(sample_dsn):
     assert not types["steps"]["read"] and not types["skin_temperature"]["read"]
     assert types["steps"]["sources"] == ["com.garmin.android.apps.connectmobile", "com.google.android.apps.fitness"]
     summary = result.content[0].text
-    assert summary.startswith("demo-android: 17 types; daily_summary 13 of 15 fields; trend 23 of 36 metrics")
+    assert summary.startswith("demo-android: 17 types; daily_summary 13 of 15 fields; trend 23 of 37 metrics")
+    assert "demo-iphone: 23 types; daily_summary 12 of 15 fields; trend 32 of 37 metrics" in summary
     assert "only on the dashboards: elevation_gained, floors_climbed, skin_temperature, steps;" in summary
     assert "sleep_nights, workouts, activity_rings have data" in summary
     data = ok(call("data_catalog", {"phone": "demo-iphone"}))

@@ -268,7 +268,10 @@ def seed_new_types(dsn):
                        walking_speed=[{"meters_per_second": 1.312, **span, "uuid": "W1", "source": "iPhone"}],
                        sleeping_wrist_temperature=[{"celsius": 35.92, "start_time": "2026-11-13T22:40:00Z",
                                                     "end_time": "2026-11-14T06:30:00Z", "uuid": "T1",
-                                                    "source": "Apple Watch"}]), install="iphone")
+                                                    "source": "Apple Watch"}],
+                       breathing_disturbances=[{"count": 3.4, "start_time": "2026-11-13T22:40:00Z",
+                                                "end_time": "2026-11-14T06:30:00Z", "uuid": "B1",
+                                                "source": "Apple Watch"}]), install="iphone")
 
 
 def test_days_carry_floors_elevation_pushes_and_daylight(make_db, make_api):
@@ -314,21 +317,24 @@ def test_new_metrics_as_series_and_in_the_catalog(make_db, make_api):
     assert series("stand_h") == ("h", [("iphone", "2026-11-13", 12.0)])
     assert series("walking_speed") == ("m/s", [("iphone", "2026-11-14", 1.31)])
     assert series("wrist_temperature") == ("°C", [("iphone", "2026-11-14", 35.92)])
+    assert series("breathing_disturbances") == ("events/h", [("iphone", "2026-11-14", 3.4)])
 
     _, body, _ = get(base, "/api/catalog")
     phones = {p["phone"]: p for p in body["phones"]}
     pixel, iphone = phones["pixel"]["reads"], phones["iphone"]["reads"]
     assert pixel["days"][-3:] == ["floors", "elevation_m", "wheelchair_pushes"] and pixel["rings"] is None
     assert iphone["days"][-2:] == ["floors", "daylight_min"] and iphone["rings"] == ["2026-11-13", "2026-11-14"]
-    new = set(queries.TOTALS_NEED) | {"move_kcal", "ring_exercise_min", "stand_h", "wrist_temperature"} \
+    new = set(queries.TOTALS_NEED) | {"move_kcal", "ring_exercise_min", "stand_h", "wrist_temperature",
+                                         "breathing_disturbances"} \
         | {m for m in queries.METRICS if m.startswith("walking_")}
     # Pushes arrived per time window: the type is on, so the day's total counts.
     assert set(pixel["metrics"]) & new == {"floors", "elevation_m", "wheelchair_pushes"}
     assert set(iphone["metrics"]) & new == {"floors", "daylight_min", "move_kcal", "ring_exercise_min", "stand_h",
-                                            "wrist_temperature", "walking_speed"}
+                                            "wrist_temperature", "breathing_disturbances", "walking_speed"}
     read = {t["type"]: t["read"] for t in phones["iphone"]["types"]}
     # The day's floors and daylight come from daily_totals, like steps: their records are not read.
-    assert read == {"activity_rings": True, "daily_totals": True, "floors_climbed": False,
+    assert read == {"activity_rings": True, "breathing_disturbances": True, "daily_totals": True,
+                    "floors_climbed": False,
                     "sleeping_wrist_temperature": True, "time_in_daylight": False, "walking_speed": True}
 
 

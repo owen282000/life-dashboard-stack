@@ -23,7 +23,7 @@ A minor version adds things: a view, a column, a dashboard, a setting with a def
 
 ## The `dash` views
 
-Every view, column, type and unit in [views.md](views.md), and the helper functions listed there. Views and columns may be added. A column keeps its name, its type and its unit, and a day keeps meaning a local day in `TZ`. The views are rebuilt at every start, so keep views of your own in the `public` schema.
+Every view, column, type and unit in [views.md](views.md), and the helper functions listed there. Views, columns and measures (such as `breathing_disturbances` in `dash.measurements`) may be added. A column keeps its name, its type and its unit, and a day keeps meaning a local day in `TZ`. The views are rebuilt at every start, so keep views of your own in the `public` schema.
 
 ## The `grafana_ro` role
 

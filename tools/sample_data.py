@@ -5,8 +5,8 @@ Health). Everything is generated: a watch and a phone that both count steps, hea
 every 5 minutes, nights with sleep stages, weigh-ins, workouts, resting heart rate, HRV,
 SpO2, breathing rate, VO2 max, blood pressure, floors climbed, and per-app screen time
 whose last use of the evening follows bedtime. The Android phone also has elevation gained;
-the iPhone has its Activity rings, time in daylight, the walking measures and the wrist
-temperature of each night.
+the iPhone has its Activity rings, time in daylight, the walking measures, and the wrist
+temperature and breathing disturbances of each night.
 
 Usage:
     URL=http://localhost:8080 SECRET=... TZ=Europe/Amsterdam python3 tools/sample_data.py
@@ -157,7 +157,7 @@ def health_records(person, days):
                            "respiratory_rate", "vo2_max", "blood_pressure", "skin_temperature",
                            "floors_climbed", "elevation_gained", "time_in_daylight", "walking_speed",
                            "walking_step_length", "walking_asymmetry", "walking_double_support",
-                           "walking_steadiness", "sleeping_wrist_temperature")}
+                           "walking_steadiness", "sleeping_wrist_temperature", "breathing_disturbances")}
     totals, rings = [], []
     for d in days:
         p = person.day(d)
@@ -313,6 +313,10 @@ def health_records(person, days):
                     "celsius": round(35.9 + 0.25 * math.sin((d - TODAY).days / 4.5) + x.uniform(-0.15, 0.15), 2),
                     "start_time": iso(start), "end_time": iso(end), "source": watch,
                     "uuid": stable_uuid(person.seed, "wrist", d, upper=True)})
+                out["breathing_disturbances"].append({
+                    "count": round(max(0.2, 2.6 + 1.4 * math.sin((d - TODAY).days / 3.7) + x.uniform(-0.9, 1.8)), 1),
+                    "start_time": iso(start), "end_time": iso(end), "source": watch,
+                    "uuid": stable_uuid(person.seed, "breathing", d, upper=True)})
             out["respiratory_rate"].append({"rate": round(r.uniform(13.2, 15.8), 1), "time": iso(end - timedelta(minutes=30)),
                                             "uuid": stable_uuid(person.seed, "resp", d, upper=ios), "source": watch})
             out["resting_heart_rate"].append({"bpm": 54 + r.randint(-3, 4), "time": iso(end + timedelta(minutes=20)),

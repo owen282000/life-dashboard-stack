@@ -389,6 +389,7 @@ curl -H "Authorization: Bearer $API_TOKEN" "http://localhost:8080/api/sync?phone
 | `diastolic` | mmHg | Blood pressure, diastolic | `measurement_days` |
 | `blood_glucose` | mmol/L | Blood glucose | `measurement_days` |
 | `wrist_temperature` | °C | Wrist temperature during sleep, on the wake date (iPhone) | `measurement_days` |
+| `breathing_disturbances` | events/h | Breathing disturbances per hour of sleep, on the wake date (iPhone with an Apple Watch) | `measurement_days` |
 | `walking_speed` | m/s | Walking speed (iPhone) | `measurement_days` |
 | `walking_step_length` | m | Walking step length (iPhone) | `measurement_days` |
 | `walking_asymmetry` | % | Share of a walk with uneven steps (iPhone) | `measurement_days` |
