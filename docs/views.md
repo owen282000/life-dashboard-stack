@@ -38,7 +38,7 @@ A few conventions hold for every view:
 - Day views have `day` (a `date`), `time` set to local midnight of that day, and `complete`, which is true for every day before today. Today is a running total: leave it out of averages and baselines, and label it "so far".
 - Records over a period (steps, workouts) count on the local day they started. Records at one moment count on the local day of that moment.
 - Daily totals and an iPhone's Activity rings use the `date` the phone sent, which is the phone's own local day.
-- A measure over a stretch of time, such as a walking speed or a night's wrist temperature, counts at the moment it ended.
+- A measure over a stretch of time, such as a walking speed or a night's wrist temperature or breathing disturbances, counts at the moment it ended.
 - A night of sleep belongs to the local date you woke up on.
 - Screen time uses the app's own day, which runs from 04:00 to 04:00 by default (configurable on the phone under **Day starts at** on the **Screen Time** tab), so use after midnight counts toward the day before.
 
@@ -226,13 +226,14 @@ Every reading of the types below, one row per value. A blood pressure reading gi
 | `body_temperature`, `basal_body_temperature` | same as `type` | °C | `celsius` |
 | `skin_temperature` | `delta` (Android only) | °C | `delta_celsius` |
 | `sleeping_wrist_temperature` | `sleeping_wrist_temperature` (iPhone only) | °C | `celsius` |
+| `breathing_disturbances` | `breathing_disturbances` (iPhone only) | events/h | `count` |
 | `walking_speed` | `walking_speed` (iPhone only) | m/s | `meters_per_second` |
 | `walking_step_length` | `walking_step_length` (iPhone only) | m | `meters` |
 | `walking_asymmetry`, `walking_double_support`, `walking_steadiness` | same as `type` (iPhone only) | % | `percentage` |
 
 Health Connect stores heart rate variability as RMSSD and Apple Health as SDNN. They are different numbers, so keep them apart by `measure`: never average them together.
 
-Android's skin temperature is a change against a baseline, and an Apple Watch measures the wrist temperature itself over a night, so the two are separate types: `skin_temperature` and `sleeping_wrist_temperature`. A night's wrist temperature is on the date you woke up. Walking asymmetry is the share of a walk in which one foot stepped faster than the other, double support the share with both feet on the ground, and steadiness Apple Health's score from 0 to 100; the level Health names it by (`ok`, `low` or `very_low`) stays in the record's `classification`.
+Android's skin temperature is a change against a baseline, and an Apple Watch measures the wrist temperature itself over a night, so the two are separate types: `skin_temperature` and `sleeping_wrist_temperature`. A night's wrist temperature is on the date you woke up. So are its breathing disturbances: Apple Health's figure for how often breathing was interrupted during sleep, one value per night from an Apple Watch (iOS 18 and later), in events per hour of sleep as the Health app shows it. Walking asymmetry is the share of a walk in which one foot stepped faster than the other, double support the share with both feet on the ground, and steadiness Apple Health's score from 0 to 100; the level Health names it by (`ok`, `low` or `very_low`) stays in the record's `classification`.
 
 ### `dash.measurement_days`
 

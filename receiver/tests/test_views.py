@@ -290,10 +290,14 @@ def test_walking_measures_and_wrist_temperature_are_measurements(make_db, tz, wa
                       # A night that ends at 06:30 UTC: 07:30 in Amsterdam, 22:30 the evening before in LA.
                       sleeping_wrist_temperature=[{"celsius": 35.92, "start_time": "2026-11-14T22:40:00Z",
                                                    "end_time": "2026-11-15T06:30:00Z", "uuid": "G",
-                                                   "source": "Apple Watch"}]))
+                                                   "source": "Apple Watch"}],
+                      breathing_disturbances=[{"count": 3.4, "start_time": "2026-11-14T22:40:00Z",
+                                               "end_time": "2026-11-15T06:30:00Z", "uuid": "H",
+                                               "source": "Apple Watch"}]))
     rows = query(db, "SELECT type, measure, unit, round(avg::numeric, 2)::float, n FROM dash.measurement_days"
                      " ORDER BY type")
-    assert rows == [("sleeping_wrist_temperature", "sleeping_wrist_temperature", "°C", 35.92, 1),
+    assert rows == [("breathing_disturbances", "breathing_disturbances", "events/h", 3.4, 1),
+                    ("sleeping_wrist_temperature", "sleeping_wrist_temperature", "°C", 35.92, 1),
                     ("walking_asymmetry", "walking_asymmetry", "%", 2.0, 1),
                     ("walking_double_support", "walking_double_support", "%", 28.5, 1),
                     ("walking_speed", "walking_speed", "m/s", 1.3, 2),
@@ -302,6 +306,8 @@ def test_walking_measures_and_wrist_temperature_are_measurements(make_db, tz, wa
     # A measure over a stretch of time is on the local day it ended: a night on its wake date.
     assert query(db, "SELECT day::text, time = '2026-11-15T06:30:00Z' FROM dash.measurements"
                      " WHERE type = 'sleeping_wrist_temperature'") == [(wake_day, True)]
+    assert query(db, "SELECT day::text, time = '2026-11-15T06:30:00Z', value FROM dash.measurements"
+                     " WHERE type = 'breathing_disturbances'") == [(wake_day, True, 3.4)]
 
 
 # ------------------------------------------------------------------ measurements and workouts

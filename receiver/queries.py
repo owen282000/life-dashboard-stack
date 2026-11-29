@@ -105,6 +105,10 @@ METRICS: dict[str, dict] = {
     "blood_glucose": {"unit": "mmol/L", "about": "Blood glucose", "sql": _measure("blood_glucose")},
     "wrist_temperature": {"unit": "°C", "about": "Wrist temperature during sleep, on the date you woke up (iPhone)",
                           "sql": _measure("sleeping_wrist_temperature")},
+    "breathing_disturbances": {"unit": "events/h",
+                               "about": "Breathing disturbances per hour of sleep, on the date you woke up "
+                                        "(iPhone with an Apple Watch)",
+                               "sql": _measure("breathing_disturbances")},
     "walking_speed": {"unit": "m/s", "about": "Walking speed (iPhone)", "sql": _measure("walking_speed")},
     "walking_step_length": {"unit": "m", "about": "Walking step length (iPhone)",
                             "sql": _measure("walking_step_length")},
@@ -148,6 +152,7 @@ METRIC_TYPES: dict[str, tuple[tuple[str, ...], str | None]] = {
     "systolic": (("blood_pressure",), None), "diastolic": (("blood_pressure",), None),
     "blood_glucose": (("blood_glucose",), None),
     "wrist_temperature": (("sleeping_wrist_temperature",), None),
+    "breathing_disturbances": (("breathing_disturbances",), None),
     "walking_speed": (("walking_speed",), None), "walking_step_length": (("walking_step_length",), None),
     "walking_asymmetry": (("walking_asymmetry",), None),
     "walking_double_support": (("walking_double_support",), None),
