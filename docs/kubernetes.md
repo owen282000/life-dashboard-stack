@@ -416,7 +416,7 @@ From a clone, `helm upgrade lifedash charts/life-dashboard ...` with the same op
 
 A rollout doesn't cut off a payload halfway: the receiver and the MCP server wait 5 seconds before they get `SIGTERM` (a `preStop` hook), so their Service stops sending them new requests first, and on `SIGTERM` the receiver stops taking connections and gives the requests in flight up to 10 seconds to finish. With `receiver.replicas: 2` and `receiver.podDisruptionBudget.enabled: true`, a node drain keeps one receiver running. With one replica, a PodDisruptionBudget of `minAvailable: 1` blocks the drain until you scale up.
 
-`helm rollback lifedash <revision>` goes back to an earlier chart version and its images, with the same secrets. The database stays as the newer version left it: migrations only move forward.
+`helm rollback lifedash <revision>` goes back to an earlier chart version and its images, with the same secrets. The database stays as the newer version left it: migrations only move forward. What an older receiver stores meanwhile shows up in full in **Data and sync**, `/api/catalog` and `/api/sync` once you upgrade again, since a receiver counts what is stored again at every start.
 
 To upgrade CloudNativePG, apply the manifest of its new release; it updates the instance manager in the running pods. Minor versions of Postgres 18 come with a new `postgres.cnpg.imageName`, rolled out one instance at a time with a switchover.
 

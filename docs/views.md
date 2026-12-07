@@ -62,7 +62,7 @@ Avoid `current_date`, `$__timeGroup` for days, and the session time zone: they u
 
 ### `dash.installs`
 
-One row per install and payload source, from the payload ledger and from `records`, so installs that sent data before the ledger existed are listed too. Test pings do not count as data.
+One row per install and payload source, from the payload ledger and from `records`, so installs that sent data before the ledger existed are listed too. Test pings do not count as data. A payload without a `source` is left out of the ledger part; records it carried are stored under the payload source `unknown` and are listed that way.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -457,7 +457,7 @@ Stored records per type and local day. Day records (`daily_totals`, `screen_time
 
 ### `dash.data_sources`
 
-What is stored per install, payload source, type and writing app, from `records` and from the windows in `buckets`. Unlike `type_summary` it counts windows too, so a series sent per time window shows up. The [API](api.md#get-apisync) and the [MCP server](mcp.md) read it to show which app stopped writing a type.
+What is stored per install, payload source, type and writing app, from `record_rollup_days` (the records per local day, see [Storage underneath](#storage-underneath)) and from the windows in `buckets`. Unlike `type_summary` it counts windows too, so a series sent per time window shows up. The [API](api.md#get-apisync) and the [MCP server](mcp.md) read it to show which app stopped writing a type.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -522,5 +522,7 @@ You rarely need these, but they explain the views.
 **Ordering.** A payload that arrives late cannot undo a newer one. A write or a deletion is skipped only when it is older than the stored row on `sequence` (or has none) and also older on build time. A reinstalled app starts its `sequence` again at 1 but has a newer build time, so it still wins.
 
 **Deletions.** `deleted_records` in a payload removes the named records of that type, before the records of the same payload are stored. A heart rate or skin temperature deletion names the record, and removes all its samples.
+
+**`record_rollup_days`** holds what `dash.data_sources` and `dash.data_types` count, so they don't read the whole `records` table: one row per install, payload source, type, writing app and local day (a day record on its own date), with the number of records, the first and last `ts` and the last `received_at`. The receiver keeps it in step with every payload it stores, and counts it again from `records` at every start. A change you make to `records` yourself, such as a `DELETE`, shows up in those two views after the next start of the receiver.
 
 **`buckets`** holds series the Android app sends per time window instead of per record (objects with `bucket_start`, sent when **Data Resolution** is set for a type): one row per install, type, payload source and window start, with `bucket_end`, `sample_count`, `avg`, `min`, `max`, `total`, `complete` and `sources`. A window marked `complete` replaces the stored one, unless it is older by the ordering rule; any other window is combined with it (counts and totals added, the average weighted by sample count). `grafana_ro` can read it. Only the heart rate views (`heart_rate`, `heart_rate_hourly`, `heart_days`) read it so far; windows of other types are stored but not in any view yet.

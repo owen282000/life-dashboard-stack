@@ -6,7 +6,12 @@ Every release of the Life Dashboard Stack and what changed in it. The format fol
 
 ### Fixed
 
-- `/api/catalog`, `/api/sync` and `/api/days` answer in under a second instead of timing out at 15 s on a stack with millions of stored records. The data and sync views no longer count, min and max the whole `records` table on every call: the receiver keeps a per-day rollup behind them, refreshed by ingest and rebuilt with the views at start (migration 005), and `/api/days` reads resting heart rate through the type and time index instead of aggregating every measurement type first. The JSON, the limits and the per-install scoping are unchanged, and nothing needs sending again from the phone.
+- `/api/catalog`, `/api/sync` and `/api/days` answer in under a second instead of timing out at 15 s on a stack with millions of stored records. The data and sync views no longer count, min and max the whole `records` table on every call: the receiver keeps a per-day rollup behind them (migration 005), updated by every payload it stores and counted again from `records` at every start, with the views. On a stack with millions of records a start takes a few seconds longer for it. `/api/days` reads resting heart rate through the type and time index instead of aggregating every measurement type first. The JSON, the limits and the per-install scoping are unchanged, and nothing needs sending again from the phone. Thanks to @aingelmo for the rollup that makes catalog, sync and days fast on large databases ([#69](https://github.com/owen282000/life-dashboard-stack/pull/69)).
+
+### Changed
+
+- A change you make to `records` yourself, such as removing the sample phones with the `DELETE` in [docs/install.md](docs/install.md#try-it-without-a-phone), reaches **Data and sync**, `/api/catalog` and `/api/sync` at the next start of the receiver, which is why that `DELETE` now comes with a restart. What the phones send shows up right away, as before.
+- An install that only ever sent test pings without a `source` is no longer listed in `/api/phones` and `dash.installs`. Such a payload names no platform, so it is no payload source of the install; records sent without a `source` are still listed, under `unknown`.
 
 ## [1.3.0] - 2026-11-29
 
