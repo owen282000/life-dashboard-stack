@@ -314,8 +314,18 @@ class Reader:
                        FROM dash.workouts WHERE {_WHERE} GROUP BY install, day),
                  sc AS (SELECT install, day, sum(total_min)::int AS screen_min
                         FROM dash.screen_days WHERE {_WHERE} GROUP BY install, day),
-                 rh AS (SELECT install, day, avg(avg) AS resting_hr FROM dash.measurement_days
-                        WHERE measure = 'resting_heart_rate' AND {_WHERE} GROUP BY install, day),
+                 -- The type predicate and the ts range let the join read only this
+                 -- measurement through records_type_ts; measurement_days would first
+                 -- aggregate every measurement type over the whole table.
+                 rh AS (SELECT install, day, avg(avg) AS resting_hr FROM (
+                            SELECT install, day, payload_source, type, measure, unit, avg(value) AS avg
+                            FROM dash.measurements
+                            WHERE type = 'resting_heart_rate'
+                              AND "time" >= dash.day_start(%(start)s)
+                              AND "time" < dash.day_start(%(end)s::date + 1)
+                              AND (%(phone)s::text IS NULL OR install = %(phone)s)
+                            GROUP BY install, day, payload_source, type, measure, unit
+                        ) x GROUP BY install, day),
                  wt AS (SELECT install, day, kg FROM dash.weight_days WHERE {_WHERE}),
                  k AS (SELECT install, day FROM a UNION SELECT install, day FROM s
                        UNION SELECT install, day FROM w UNION SELECT install, day FROM sc

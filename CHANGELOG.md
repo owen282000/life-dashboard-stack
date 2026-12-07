@@ -4,6 +4,10 @@ Every release of the Life Dashboard Stack and what changed in it. The format fol
 
 ## [Unreleased]
 
+### Fixed
+
+- `/api/catalog`, `/api/sync` and `/api/days` answer in under a second instead of timing out at 15 s on a stack with millions of stored records. The data and sync views no longer count, min and max the whole `records` table on every call: the receiver keeps a per-day rollup behind them, refreshed by ingest and rebuilt with the views at start (migration 005), and `/api/days` reads resting heart rate through the type and time index instead of aggregating every measurement type first. The JSON, the limits and the per-install scoping are unchanged, and nothing needs sending again from the phone.
+
 ## [1.3.0] - 2026-11-29
 
 ### Fixed

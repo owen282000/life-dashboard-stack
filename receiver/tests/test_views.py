@@ -483,3 +483,10 @@ def test_data_types_cadence_and_quiet(db):
     assert rows["heart_rate"] == (10, 1.0, 4, True)
     assert rows["resting_heart_rate"] == (5, 1.0, 0, False)
     assert rows["vo2_max"] == (1, 1.0, 40, None)
+
+
+def test_installs_skips_a_payload_without_a_source(db):
+    post(db, {"timestamp": "2026-10-04T20:00:00Z", "app_version": "1.23.0", "test": True})
+    post(db, envelope(1, daily_totals=[{"date": "2026-10-04", "steps": 10}]))
+    assert query(db, "SELECT install, payload_source, platform FROM dash.installs") == [
+        ("phone", "health_connect", "Android")]
