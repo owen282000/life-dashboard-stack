@@ -4,14 +4,18 @@ Every release of the Life Dashboard Stack and what changed in it. The format fol
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-07
+
 ### Fixed
 
 - `/api/catalog`, `/api/sync` and `/api/days` answer in under a second instead of timing out at 15 s on a stack with millions of stored records. The data and sync views no longer count, min and max the whole `records` table on every call: the receiver keeps a per-day rollup behind them (migration 005), updated by every payload it stores and counted again from `records` at every start, with the views. On a stack with millions of records a start takes a few seconds longer for it. `/api/days` reads resting heart rate through the type and time index instead of aggregating every measurement type first. The JSON, the limits and the per-install scoping are unchanged, and nothing needs sending again from the phone. Thanks to @aingelmo for the rollup that makes catalog, sync and days fast on large databases ([#69](https://github.com/owen282000/life-dashboard-stack/pull/69)).
 
 ### Changed
 
-- A change you make to `records` yourself, such as removing the sample phones with the `DELETE` in [docs/install.md](docs/install.md#try-it-without-a-phone), reaches **Data and sync**, `/api/catalog` and `/api/sync` at the next start of the receiver, which is why that `DELETE` now comes with a restart. What the phones send shows up right away, as before.
+- A change you make to `records` yourself, such as removing the sample phones with the `DELETE` in the setup guide, reaches **Data and sync**, `/api/catalog` and `/api/sync` at the next start of the receiver, which is why that `DELETE` now comes with a restart. What the phones send shows up right away, as before.
 - An install that only ever sent test pings without a `source` is no longer listed in `/api/phones` and `dash.installs`. Such a payload names no platform, so it is no payload source of the install; records sent without a `source` are still listed, under `unknown`.
+- Postgres 18.7 in the db image, and on Kubernetes CloudNativePG's `postgresql:18.7-standard-trixie` as the default of `postgres.cnpg.imageName`, which CloudNativePG rolls out one instance at a time.
+- Grafana 13.3.2.
 
 ## [1.3.0] - 2026-11-29
 
@@ -170,7 +174,8 @@ Everything the stack did before it had version numbers, now part of 1.0.0:
 - A day's totals and screen time replace the older figure for that day instead of adding a row.
 - The pinned versions of Postgres, Grafana, Python and the receiver's packages are kept current by Dependabot, and CI runs the receiver's tests against a real Postgres.
 
-[Unreleased]: https://github.com/owen282000/life-dashboard-stack/compare/1.3.0...HEAD
+[Unreleased]: https://github.com/owen282000/life-dashboard-stack/compare/1.3.1...HEAD
+[1.3.1]: https://github.com/owen282000/life-dashboard-stack/compare/1.3.0...1.3.1
 [1.3.0]: https://github.com/owen282000/life-dashboard-stack/compare/1.2.3...1.3.0
 [1.2.3]: https://github.com/owen282000/life-dashboard-stack/compare/1.2.2...1.2.3
 [1.2.2]: https://github.com/owen282000/life-dashboard-stack/compare/1.2.1...1.2.2

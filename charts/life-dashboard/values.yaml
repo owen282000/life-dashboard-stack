@@ -214,7 +214,7 @@ postgres:
     instances: 1
     # CloudNativePG's own Postgres 18 image. The stack's db image is not used here: its
     # entrypoint only guards an old Docker volume, and CloudNativePG expects its own images.
-    imageName: ghcr.io/cloudnative-pg/postgresql:18.6-standard-trixie
+    imageName: ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie
     storage:
       size: 5Gi
       storageClass: ""

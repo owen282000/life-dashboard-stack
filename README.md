@@ -249,7 +249,7 @@ It keeps your `.env` (the secret, the passwords, the ports and the tokens), save
 
 Running Docker Compose by hand? Set `LIFEDASH_VERSION` in `.env` to a newer release, or to `1` to follow every 1.x release, then run `docker compose pull && docker compose up -d`. Changes of your own go in `docker-compose.override.yml`, never in `docker-compose.yml`, so an upgrade can't undo them. [Upgrading](docs/operations.md#upgrading) has the details. Coming from a version before 1.0.0, which ran Postgres 16? The database won't start until one script moves your data over: see [Upgrading from a version before 1.0.0](docs/operations.md#upgrading-from-a-version-before-100). A backup is one line: `docker compose exec -T db pg_dump -U lifedash -Fc lifedash > lifedash-$(date +%F).dump`. [Backups](docs/operations.md#backups) covers restoring.
 
-Tested on Docker 29 with Postgres 18.6 and Grafana 13.3.1. Versions are pinned in the images, Dependabot proposes updates, and each release publishes them as new images.
+Tested on Docker 29 with Postgres 18.7 and Grafana 13.3.2. Versions are pinned in the images, Dependabot proposes updates, and each release publishes them as new images.
 
 ## Exposing it safely
 
