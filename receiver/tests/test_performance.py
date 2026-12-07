@@ -55,9 +55,13 @@ def big_db(server_url, tmp_path_factory):
             FROM generate_series(now() - interval '365 days', now(), interval '1 minute') AS t
             """
         )
+    # The raw rows above bypass ingest, so build the rollup the way a receiver start does.
+    with psycopg.connect(dsn) as conn:
+        receiver.rebuild_rollups(conn, "Europe/Amsterdam")
     with psycopg.connect(dsn, autocommit=True) as conn:
         conn.execute("VACUUM ANALYZE records")
         conn.execute("VACUUM ANALYZE payloads")
+        conn.execute("VACUUM ANALYZE record_rollup_days")
     yield dsn
     with psycopg.connect(server_url, autocommit=True) as conn:
         conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
@@ -108,3 +112,27 @@ def test_install_variable_query_is_fast(big_db):
     elapsed, _ = timed(big_db, "SELECT install FROM dash.installs GROUP BY install"
                                " ORDER BY max(last_received) DESC NULLS LAST")
     assert elapsed < 0.2, f"{elapsed * 1000:.0f} ms"
+
+
+# The shapes the API timed out on: catalog and sync aggregate every stored type, and days
+# reads resting heart rate through the measurements view. These are the queries /api/catalog,
+# /api/sync and /api/days run, on the same data.
+def test_catalog_sync_and_days_under_1_s(big_db):
+    import queries
+    from datetime import date, timedelta
+
+    with queries.open_reader(big_db) as reader:
+        month_end = date(2026, 10, 31)
+        for start, end in ((date(2026, 10, 1), month_end),
+                           (month_end - timedelta(days=399), month_end)):
+            started = time.perf_counter()
+            rows, _ = reader.days(start, end, None, 5000)
+            elapsed = time.perf_counter() - started
+            assert rows
+            assert elapsed < 1.0, f"days {start}..{end}: {elapsed * 1000:.0f} ms"
+        for name, call in (("catalog", reader.catalog), ("sync", reader.sync)):
+            started = time.perf_counter()
+            rows, _ = call(None, 5000)
+            elapsed = time.perf_counter() - started
+            assert rows
+            assert elapsed < 1.0, f"{name}: {elapsed * 1000:.0f} ms"

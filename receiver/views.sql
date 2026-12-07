@@ -85,9 +85,12 @@ WITH RECURSIVE ledger AS (
            (array_agg(p.app_version ORDER BY p.received_at DESC, p.id DESC))[1] AS app_version,
            (count(*) FILTER (WHERE p.kind <> 'ping'
                               AND p.received_at > now() - interval '24 hours'))::int AS payloads_24h,
-           (array_agg(p.body ->> 'device' ORDER BY p.received_at DESC, p.id DESC)
-                FILTER (WHERE p.body ? 'device'))[1] AS device
+           (array_agg(p.device ORDER BY p.received_at DESC, p.id DESC)
+                FILTER (WHERE p.device IS NOT NULL))[1] AS device
     FROM payloads p
+    -- A payload without a source has no platform and no records of its own (records get
+    -- 'unknown'), so it is no payload source of the install.
+    WHERE p.source IS NOT NULL
     GROUP BY p.install, p.source
 ),
 -- Distinct (install, payload_source) pairs in records, one index probe each, so rows
@@ -594,18 +597,21 @@ SELECT r.start_ts AS "time",
        dash.num(r.data -> 'meters') AS distance_m
 FROM records r
 LEFT JOIN dash.exercise_types t ON t.code = r.data ->> 'type'
-WHERE r.type = 'exercise'
-  -- A watch and a phone app often both record one workout. Keep the longer copy when two
-  -- sources overlap for more than half of the shorter one.
-  AND NOT EXISTS (
-      SELECT 1 FROM records o
-      WHERE o.type = 'exercise' AND o.install = r.install AND o.id <> r.id
-        AND o.source_app IS DISTINCT FROM r.source_app
-        AND o.start_ts < r.ts AND o.ts > r.start_ts
-        AND extract(epoch FROM least(o.ts, r.ts) - greatest(o.start_ts, r.start_ts))
-            > 0.5 * least(extract(epoch FROM o.ts - o.start_ts), extract(epoch FROM r.ts - r.start_ts))
-        AND (o.ts - o.start_ts > r.ts - r.start_ts
-             OR (o.ts - o.start_ts = r.ts - r.start_ts AND o.id < r.id)));
+-- A watch and a phone app often both record one workout. Keep the longer copy when two
+-- sources overlap for more than half of the shorter one. A lateral probe (one index range
+-- per workout) beats an anti join over every pair once a stack holds thousands.
+LEFT JOIN LATERAL (
+    SELECT 1 FROM records o
+    WHERE o.type = 'exercise' AND o.install = r.install AND o.id <> r.id
+      AND o.source_app IS DISTINCT FROM r.source_app
+      AND o.start_ts < r.ts AND o.ts > r.start_ts
+      AND extract(epoch FROM least(o.ts, r.ts) - greatest(o.start_ts, r.start_ts))
+          > 0.5 * least(extract(epoch FROM o.ts - o.start_ts), extract(epoch FROM r.ts - r.start_ts))
+      AND (o.ts - o.start_ts > r.ts - r.start_ts
+           OR (o.ts - o.start_ts = r.ts - r.start_ts AND o.id < r.id))
+    LIMIT 1
+) overlap ON true
+WHERE r.type = 'exercise' AND overlap IS NULL;
 
 -- ---------------------------------------------------------------- screen time
 
@@ -689,7 +695,9 @@ GROUP BY x."time", x.day, x.install, x.type;
 
 -- What is stored per install, payload source, type and writing app, from records and from
 -- the windows in buckets (a window counts for each app in its sources, or once without
--- one). Day records are at local midnight of their date, like the day views.
+-- one). Day records are at local midnight of their date, like the day views. Records come
+-- from the per-day rollup the receiver keeps in step with ingest; buckets are small enough
+-- to count live.
 CREATE VIEW dash.data_sources AS
 SELECT x.install,
        x.payload_source,
@@ -705,11 +713,10 @@ SELECT x.install,
             ELSE max(x.last_time) END AS last_time,
        max(x.last_received) AS last_received
 FROM (
-    SELECT r.install, r.payload_source, r.type, r.source_app,
-           count(*) AS records, 0 AS windows,
-           min(r.ts) AS first_time, max(r.ts) AS last_time, max(r.received_at) AS last_received
-    FROM records r
-    GROUP BY r.install, r.payload_source, r.type, r.source_app
+    SELECT d.install, d.payload_source, d.type, d.source_app,
+           d.records::bigint AS records, 0 AS windows,
+           d.first_time, d.last_time, d.last_received
+    FROM public.record_rollup_days d
     UNION ALL
     SELECT b.install, b.payload_source, b.type, s.source_app,
            0, count(*), min(b.bucket_start), max(b.bucket_start), max(b.received_at)

@@ -144,6 +144,8 @@ WHERE r.type = %(type)s
   AND (r.uuid = %(uuid)s OR r.record_id = %(uuid)s)
   AND NOT (coalesce(%(seq)s::bigint < r.seq, true)
            AND coalesce(%(built_at)s::timestamptz < r.built_at, false))
+RETURNING r.install, r.payload_source, r.type, r.source_app,
+          CASE WHEN r.day IS NOT NULL THEN r.day ELSE dash.local_day(r.ts) END
 """
 
 TOMBSTONE_SQL = """
@@ -153,6 +155,108 @@ ON CONFLICT (type, uuid) DO UPDATE SET
     seq = EXCLUDED.seq, built_at = EXCLUDED.built_at, deleted_at = now()
 WHERE NOT (coalesce(EXCLUDED.seq < t.seq, true) AND coalesce(EXCLUDED.built_at < t.built_at, false))
 """
+
+
+# The per-day rollup behind dash.data_sources and dash.data_types. A key is one install,
+# payload source, type, writing app and local day; a day record keeps its own date and any
+# other record is on the local day of its ts.
+ROLLUP_KEY_SQL = """
+SELECT install, payload_source, type, source_app,
+       CASE WHEN day IS NOT NULL THEN day ELSE dash.local_day(ts) END
+FROM records WHERE uuid = ANY(%s)
+"""
+
+ROLLUP_DELETE_SQL = """
+DELETE FROM record_rollup_days d
+USING unnest(%s::text[], %s::text[], %s::text[], %s::text[], %s::date[])
+      AS k(install, payload_source, type, source_app, day)
+WHERE d.install = k.install AND d.payload_source = k.payload_source
+  AND d.type = k.type AND d.day = k.day
+  AND d.source_app IS NOT DISTINCT FROM k.source_app
+"""
+
+ROLLUP_INSERT_DAY_SQL = """
+INSERT INTO record_rollup_days
+    (install, payload_source, type, source_app, day, records, first_time, last_time, last_received)
+SELECT k.install, k.payload_source, k.type, k.source_app, k.day,
+       x.records, x.first_time, x.last_time, x.last_received
+FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[], %s::date[])
+     AS k(install, payload_source, type, source_app, day)
+CROSS JOIN LATERAL (
+    SELECT count(*) AS records, min(r.ts) AS first_time, max(r.ts) AS last_time,
+           max(r.received_at) AS last_received
+    FROM records r
+    WHERE r.type = k.type AND r.install = k.install AND r.day = k.day
+      AND r.payload_source = k.payload_source
+      AND r.source_app IS NOT DISTINCT FROM k.source_app
+) x
+WHERE x.records > 0
+"""
+
+ROLLUP_INSERT_TIME_SQL = """
+INSERT INTO record_rollup_days
+    (install, payload_source, type, source_app, day, records, first_time, last_time, last_received)
+SELECT k.install, k.payload_source, k.type, k.source_app, k.day,
+       x.records, x.first_time, x.last_time, x.last_received
+FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[], %s::date[])
+     AS k(install, payload_source, type, source_app, day)
+CROSS JOIN LATERAL (
+    SELECT count(*) AS records, min(r.ts) AS first_time, max(r.ts) AS last_time,
+           max(r.received_at) AS last_received
+    FROM records r
+    WHERE r.type = k.type AND r.install = k.install
+      AND r.ts >= dash.day_start(k.day) AND r.ts < dash.day_start(k.day + 1)
+      AND r.payload_source = k.payload_source
+      AND r.source_app IS NOT DISTINCT FROM k.source_app
+) x
+WHERE x.records > 0
+"""
+
+# Every start rebuilds this with the dash views, so a fresh database and a restored dump
+# are exact without a separate backfill.
+ROLLUP_REBUILD_SQL = """
+TRUNCATE record_rollup_days;
+INSERT INTO record_rollup_days
+    (install, payload_source, type, source_app, day, records, first_time, last_time, last_received)
+SELECT install, payload_source, type, source_app,
+       coalesce(day, dash.local_day(ts)),
+       count(*), min(ts), max(ts), max(received_at)
+FROM records
+GROUP BY 1, 2, 3, 4, 5
+"""
+
+
+ROLLUP_STATE_SQL = """
+INSERT INTO rollup_state (id, tz) VALUES (true, %s)
+ON CONFLICT (id) DO UPDATE SET tz = EXCLUDED.tz
+"""
+
+
+def _rebuild_rollups(conn, tz: str) -> None:
+    conn.execute(ROLLUP_REBUILD_SQL)
+    conn.execute(ROLLUP_STATE_SQL, (tz,))
+
+
+def rebuild_rollups(conn, tz: str) -> None:
+    """Rebuild the whole table, the way a fresh database or a TZ change needs it."""
+    with conn.transaction():
+        _rebuild_rollups(conn, tz)
+
+
+def refresh_rollup(cur, keys) -> None:
+    """Recompute the rollup rows of the local days a payload touched.
+
+    Upserts and deletions can move a record between days and writing apps, so the caller
+    passes every key the payload may have added, changed or removed, old and new.
+    """
+    day_keys = [k for k in keys if k[2] in DAY_TYPES]
+    time_keys = [k for k in keys if k[2] not in DAY_TYPES]
+    for part, insert in ((day_keys, ROLLUP_INSERT_DAY_SQL), (time_keys, ROLLUP_INSERT_TIME_SQL)):
+        if not part:
+            continue
+        columns = tuple(list(column) for column in zip(*part))
+        cur.execute(ROLLUP_DELETE_SQL, columns)
+        cur.execute(insert, columns)
 
 
 BUCKET_SQL = """
@@ -344,6 +448,7 @@ def ingest(dsn: str, install: str, body: bytes) -> tuple[int, dict]:
 
     sha = hashlib.sha256(body).hexdigest()
     source = payload.get("source") if isinstance(payload.get("source"), str) else None
+    device = payload.get("device") if isinstance(payload.get("device"), str) else None
     raw_seq = payload.get("sequence")
     seq = raw_seq if isinstance(raw_seq, int) and not isinstance(raw_seq, bool) else None
     built_at = parse_time(payload.get("timestamp"))
@@ -360,13 +465,13 @@ def ingest(dsn: str, install: str, body: bytes) -> tuple[int, dict]:
             cur.execute(
                 """
                 INSERT INTO payloads (install, source, sequence, app_version, built_at, kind,
-                                      record_count, body_sha256, body)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                      record_count, body_sha256, body, device)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (body_sha256) DO NOTHING
                 RETURNING id
                 """,
                 (install, source, seq, app_version, built_at, kind, len(rows) + len(buckets), sha,
-                 text.replace("\\u0000", "")),
+                 text.replace("\\u0000", ""), device),
             )
             if cur.fetchone() is None:
                 return 200, {"duplicate": True}
@@ -382,6 +487,7 @@ def ingest(dsn: str, install: str, body: bytes) -> tuple[int, dict]:
 
             # Deletions first: the app never names a record as deleted and sends it in the
             # same payload, and a rewrite in a later payload must survive.
+            touched = []
             for item in deletions:
                 if not isinstance(item, dict):
                     continue
@@ -391,12 +497,22 @@ def ingest(dsn: str, install: str, body: bytes) -> tuple[int, dict]:
                 params = {"type": dtype, "uuid": duuid, "seq": seq, "built_at": built_at}
                 cur.execute(DELETE_SQL, params)
                 deleted += cur.rowcount
+                touched.extend(cur.fetchall())
                 cur.execute(TOMBSTONE_SQL, params)
 
             if rows:
+                # A revision can move a record to another day or writing app, so the rollup
+                # needs the rows as they were before the upsert as well as as they are after.
+                uuids = [row[2] for row in rows]
+                cur.execute(ROLLUP_KEY_SQL, (uuids,))
+                touched.extend(cur.fetchall())
                 cur.executemany(UPSERT_SQL, rows)
+                cur.execute(ROLLUP_KEY_SQL, (uuids,))
+                touched.extend(cur.fetchall())
             if buckets:
                 cur.executemany(BUCKET_SQL, buckets)
+            if touched:
+                refresh_rollup(cur, {tuple(key) for key in touched})
     if kind == "ping":
         return 200, {"stored": 0, "ping": True}
     return 200, {"stored": len(rows), "buckets": len(buckets), "deleted": deleted, "skipped": skipped}
@@ -491,6 +607,14 @@ def rebuild_views(conn, tz: str) -> None:
     text = VIEWS_FILE.read_text().replace("__TZ__", sql.Literal(tz).as_string(conn))
     with conn.transaction():
         conn.execute(text)
+        # Same transaction as the views: readers see the old rollup with the old views and
+        # the new one with the new views. Rebuild on a fresh database, after a restore (no
+        # rows) and when the day keys were built in another time zone; a restart after that
+        # keeps the table as ingest maintained it.
+        row = conn.execute("SELECT tz FROM rollup_state WHERE id").fetchone()
+        filled = conn.execute("SELECT EXISTS (SELECT 1 FROM record_rollup_days)").fetchone()[0]
+        if row is None or row[0] != tz or not filled:
+            _rebuild_rollups(conn, tz)
 
 
 GRAFANA_RO_SETTINGS = {"statement_timeout": "30s", "default_transaction_read_only": "on"}
