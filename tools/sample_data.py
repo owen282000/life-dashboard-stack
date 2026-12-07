@@ -15,8 +15,9 @@ Usage:
     DRY=1 python3 tools/sample_data.py        write the JSON bodies to ./sample-out instead
 
 Running it again is harmless: the records keep their IDs, so they replace themselves.
-To remove the sample data afterward:
+To remove the sample data afterward, and restart the receiver so it counts what is stored again:
     docker compose exec db psql -U lifedash -c "DELETE FROM records WHERE install LIKE 'demo-%'; DELETE FROM payloads WHERE install LIKE 'demo-%'"
+    docker compose restart receiver
 """
 
 import hashlib

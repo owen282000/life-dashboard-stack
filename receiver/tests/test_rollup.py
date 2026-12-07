@@ -1,15 +1,19 @@
 """The per-day rollup behind dash.data_sources and dash.data_types.
 
 Ingest refreshes the days a payload touched; the receiver rebuilds the whole table with the
-dash views on start. These tests cover every path that changes a rollup row: an insert, an
-upsert that moves a record to another day and writing app, a deletion, a rebuild, and a raw
-write that only the rebuild picks up.
+dash views at every start. These tests cover every path that changes a rollup row: an insert,
+an upsert that moves a record to another day and writing app, a deletion, a rebuild, a raw
+write that only the rebuild picks up, payloads of one install that arrive at once, and a
+start after records changed behind the receiver's back.
 """
+
+import json
+import threading
 
 import psycopg
 
 import receiver
-from conftest import envelope, post, query
+from conftest import RO_PASSWORD, envelope, post, query
 
 DAY_SQL = """
 SELECT coalesce(day::text, ''), records, first_time::text, last_time::text
@@ -194,22 +198,101 @@ def test_a_time_zone_change_rebuilds_the_day_keys(make_db):
     assert query(db, "SELECT day::text FROM record_rollup_days") == [("2026-10-04",)]
 
 
+DIRECT_SQL = """
+    SELECT install, payload_source, type, source_app,
+           coalesce(day, dash.local_day(ts)) AS day,
+           count(*), min(ts), max(ts), max(received_at)
+    FROM records GROUP BY 1, 2, 3, 4, 5
+"""
+
+ROLLUP_SQL = """
+    SELECT install, payload_source, type, source_app,
+           day, records, first_time, last_time, last_received
+    FROM record_rollup_days
+"""
+
+
+def assert_rollup_is_exact(db):
+    """The rollup has every row a direct aggregate of records has, and nothing else."""
+    assert query(db, f"SELECT count(*) FROM (({DIRECT_SQL}) EXCEPT ({ROLLUP_SQL})) x") == [(0,)]
+    assert query(db, f"SELECT count(*) FROM (({ROLLUP_SQL}) EXCEPT ({DIRECT_SQL})) x") == [(0,)]
+
+
 def test_rollup_equals_a_direct_aggregate_of_records(make_db):
     db = make_db("Europe/Amsterdam")
     post(db, envelope(1, heart_rate=[
         {"bpm": 60, "time": "2026-10-04T21:30:00Z", "uuid": "a", "source": "watch"},
         {"bpm": 61, "time": "2026-10-05T06:30:00Z", "uuid": "b"},
     ], daily_totals=[{"date": "2026-10-04", "steps": 5000}]))
-    direct = """
-        SELECT install, payload_source, type, source_app,
-               coalesce(day, dash.local_day(ts)) AS day,
-               count(*), min(ts), max(ts), max(received_at)
-        FROM records GROUP BY 1, 2, 3, 4, 5
-    """
-    rollup = """
-        SELECT install, payload_source, type, source_app,
-               day, records, first_time, last_time, last_received
-        FROM record_rollup_days
-    """
-    assert query(db, f"SELECT count(*) FROM (({direct}) EXCEPT ({rollup})) x") == [(0,)]
-    assert query(db, f"SELECT count(*) FROM (({rollup}) EXCEPT ({direct})) x") == [(0,)]
+    assert_rollup_is_exact(db)
+
+
+def test_parallel_payloads_of_one_install_on_the_same_days(db):
+    # Payloads of one phone that arrive at once and touch the same days, each in its own
+    # order of days, with and without a writing app, and with a deletion of a record an
+    # earlier round stored. Every one is stored and the rollup counts each record once.
+    width, rounds = 16, 3
+    results, errors = [], []
+    barrier = threading.Barrier(width)
+
+    def send(i):
+        try:
+            for r in range(rounds):
+                records = []
+                for d in range(3):
+                    day = 10 + (i + d) % 3
+                    record = {"bpm": 60 + d, "time": f"2026-11-{day:02d}T12:{i:02d}:{r:02d}Z",
+                              "uuid": f"p-{i}-{r}-{d}"}
+                    if d:
+                        record["source"] = "watch"
+                    records.append(record)
+                payload = envelope(1000 * r + i, heart_rate=records,
+                                   daily_totals=[{"date": f"2026-11-{10 + (i + r) % 3:02d}",
+                                                  "steps": 100 * i + r}])
+                if r:
+                    payload["deleted_records"] = [{"type": "heart_rate", "uuid": f"p-{i}-{r - 1}-0"}]
+                barrier.wait(timeout=30)
+                results.append(receiver.ingest(db, "phone", json.dumps(payload).encode()))
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+            barrier.abort()
+
+    threads = [threading.Thread(target=send, args=(i,)) for i in range(width)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    assert [status for status, _ in results] == [200] * (width * rounds)
+    stored = width * rounds * 3 - width * (rounds - 1)
+    assert query(db, "SELECT count(*) FROM records WHERE type = 'heart_rate'") == [(stored,)]
+    assert_rollup_is_exact(db)
+
+
+def test_every_start_counts_the_rollup_again(make_db):
+    db = make_db("Europe/Amsterdam")
+    post(db, envelope(1, heart_rate=[
+        {"bpm": 60, "time": "2026-10-04T08:00:00Z", "uuid": "a", "source": "watch"},
+        {"bpm": 61, "time": "2026-10-05T08:00:00Z", "uuid": "b", "source": "watch"},
+    ]), install="demo-android")
+    post(db, envelope(1, weight=[
+        {"kilograms": 80.0, "time": "2026-10-04T07:00:00Z", "uuid": "w", "source": "scale"},
+    ]), install="phone")
+    assert_rollup_is_exact(db)
+
+    # Behind the receiver's back: the sample phone removed by hand, as docs/install.md
+    # describes, and a record written by an older receiver that kept no rollup, as after
+    # a rollback. The rollup is not empty and TZ is the same, and the start still counts
+    # it again.
+    with psycopg.connect(db) as conn:
+        conn.execute("DELETE FROM records WHERE install LIKE 'demo-%'")
+        conn.execute(
+            "INSERT INTO records (type, ts, uuid, source_app, payload_source, data, install)"
+            " VALUES ('weight', '2026-10-06T07:00:00Z', 'old', 'scale', 'health_connect', '{}', 'phone')"
+        )
+    assert query(db, "SELECT count(*) FROM record_rollup_days WHERE install = 'demo-android'") == [(2,)]
+
+    receiver.setup_database(db, "Europe/Amsterdam", RO_PASSWORD)
+    assert query(db, "SELECT count(*) FROM record_rollup_days WHERE install = 'demo-android'") == [(0,)]
+    assert query(db, "SELECT records FROM dash.data_sources WHERE type = 'weight'") == [(2,)]
+    assert_rollup_is_exact(db)

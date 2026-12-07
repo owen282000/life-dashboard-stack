@@ -218,7 +218,10 @@ If you ran the demo profile in your real stack by mistake, this removes the samp
 
 ```bash
 docker compose exec db psql -U lifedash -c "DELETE FROM records WHERE install LIKE 'demo-%'; DELETE FROM payloads WHERE install LIKE 'demo-%';"
+docker compose restart receiver
 ```
+
+The restart makes **Data and sync**, `/api/catalog` and `/api/sync` forget the sample phones too: the receiver counts what is stored again at its start.
 
 ## The dashboards
 

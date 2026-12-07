@@ -88,8 +88,9 @@ WITH RECURSIVE ledger AS (
            (array_agg(p.device ORDER BY p.received_at DESC, p.id DESC)
                 FILTER (WHERE p.device IS NOT NULL))[1] AS device
     FROM payloads p
-    -- A payload without a source has no platform and no records of its own (records get
-    -- 'unknown'), so it is no payload source of the install.
+    -- A payload without a source names no platform, so the ledger leaves it out. Records
+    -- it carried are stored under the payload source 'unknown' and come in through
+    -- stored below; a ping without a source adds no row.
     WHERE p.source IS NOT NULL
     GROUP BY p.install, p.source
 ),

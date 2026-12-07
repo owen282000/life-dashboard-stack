@@ -10,12 +10,13 @@ older than the stored row on both sequence and build time is skipped, so a paylo
 arrives late cannot undo a newer one.
 
 On start it runs the SQL migrations in migrations/, rebuilds the dash views from
-views.sql, and sets up the read-only grafana_ro role (or, where its user may not manage
-roles, uses the one that exists: roles.py). /health responds 503 until that is
-done. Then it prints a pairing QR code for the apps, and GET /pair shows the same code to
-your own network (pairing.py). With API_TOKEN set, GET /api/ is a read-only JSON API
-(api.py) that reads the dash views as dash_ro. Dependencies stay small on purpose: the
-standard library's http.server plus psycopg, and segno for the QR code.
+views.sql and the per-day rollup they read from records, and sets up the read-only
+grafana_ro role (or, where its user may not manage roles, uses the one that exists:
+roles.py). /health responds 503 until that is done. Then it prints a pairing QR code
+for the apps, and GET /pair shows the same code to your own network (pairing.py). With
+API_TOKEN set, GET /api/ is a read-only JSON API (api.py) that reads the dash views as
+dash_ro. Dependencies stay small on purpose: the standard library's http.server plus
+psycopg, and segno for the QR code.
 """
 
 import hashlib
@@ -58,6 +59,7 @@ MAX_BODY = 32 * 1024 * 1024
 LABEL_RE = re.compile(r"^/webhook(?:/([a-z0-9_-]{1,32}))?$")
 TOKEN_IN_PATH_RE = re.compile(r"([?&]token=)[^&\s\"]*")
 MIGRATION_LOCK = 4_242_017  # pg_advisory_lock key, the same constant in every receiver
+ROLLUP_LOCK = 4_242_018     # pg_advisory_xact_lock class, with hashtext(install) as the key
 CONNECT_TIMEOUT = 5         # seconds, for the connection of every payload
 SHUTDOWN_GRACE = 10         # seconds that requests in flight get to finish on SIGTERM
 
@@ -212,8 +214,9 @@ CROSS JOIN LATERAL (
 WHERE x.records > 0
 """
 
-# Every start rebuilds this with the dash views, so a fresh database and a restored dump
-# are exact without a separate backfill.
+# Every start rebuilds this with the dash views, so a fresh database, a restored dump, a
+# TZ change, records deleted by hand and what an older receiver stored without keeping the
+# rollup are all exact again after one restart.
 ROLLUP_REBUILD_SQL = """
 TRUNCATE record_rollup_days;
 INSERT INTO record_rollup_days
@@ -238,9 +241,14 @@ def _rebuild_rollups(conn, tz: str) -> None:
 
 
 def rebuild_rollups(conn, tz: str) -> None:
-    """Rebuild the whole table, the way a fresh database or a TZ change needs it."""
+    """Rebuild the whole table from records, as every start does."""
     with conn.transaction():
         _rebuild_rollups(conn, tz)
+
+
+def _key_order(key):
+    install, payload_source, rtype, source_app, day = key
+    return install, payload_source, rtype, source_app is not None, source_app or "", day
 
 
 def refresh_rollup(cur, keys) -> None:
@@ -248,7 +256,20 @@ def refresh_rollup(cur, keys) -> None:
 
     Upserts and deletions can move a record between days and writing apps, so the caller
     passes every key the payload may have added, changed or removed, old and new.
+
+    Two payloads of one install can touch the same days at once. A transaction-level
+    advisory lock on every install in the keys, taken in a fixed order, makes them take
+    turns here, so each one deletes and counts the rows after the other committed, and the
+    keys go in sorted order. Recounting from records keeps the counts exact where an
+    ON CONFLICT update could not.
     """
+    keys = sorted(keys, key=_key_order)
+    hashes = cur.execute(
+        "SELECT DISTINCT hashtext(i) FROM unnest(%s::text[]) AS i ORDER BY 1",
+        (sorted({k[0] for k in keys}),),
+    ).fetchall()
+    for (key,) in hashes:
+        cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", (ROLLUP_LOCK, key))
     day_keys = [k for k in keys if k[2] in DAY_TYPES]
     time_keys = [k for k in keys if k[2] not in DAY_TYPES]
     for part, insert in ((day_keys, ROLLUP_INSERT_DAY_SQL), (time_keys, ROLLUP_INSERT_TIME_SQL)):
@@ -608,13 +629,10 @@ def rebuild_views(conn, tz: str) -> None:
     with conn.transaction():
         conn.execute(text)
         # Same transaction as the views: readers see the old rollup with the old views and
-        # the new one with the new views. Rebuild on a fresh database, after a restore (no
-        # rows) and when the day keys were built in another time zone; a restart after that
-        # keeps the table as ingest maintained it.
-        row = conn.execute("SELECT tz FROM rollup_state WHERE id").fetchone()
-        filled = conn.execute("SELECT EXISTS (SELECT 1 FROM record_rollup_days)").fetchone()[0]
-        if row is None or row[0] != tz or not filled:
-            _rebuild_rollups(conn, tz)
+        # the new one with the new views. Every start counts it again from records, so
+        # whatever changed records without ingest, such as a DELETE by hand, a restore or
+        # an older receiver after a rollback, is exact after a restart.
+        _rebuild_rollups(conn, tz)
 
 
 GRAFANA_RO_SETTINGS = {"statement_timeout": "30s", "default_transaction_read_only": "on"}
