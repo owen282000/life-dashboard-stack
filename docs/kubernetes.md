@@ -63,7 +63,7 @@ From release 1.3.0 on, every release of the stack is on GHCR as an OCI chart:
 ```bash
 kubectl create namespace life-dashboard
 helm install lifedash oci://ghcr.io/owen282000/charts/life-dashboard -n life-dashboard \
-  --version 1.3.0 -f my-values.yaml --wait --timeout 10m
+  --version 1.3.1 -f my-values.yaml --wait --timeout 10m
 ```
 
 Or from a clone of the repository:
@@ -126,7 +126,7 @@ postgres:
     affinity: {}          # CloudNativePG's own affinity section
 ```
 
-It runs CloudNativePG's own Postgres 18 image, `ghcr.io/cloudnative-pg/postgresql:18.6-standard-trixie`, not the stack's db image. The db image only adds a guard for an old Docker volume of Postgres 16, which a new cluster never has, and CloudNativePG builds its images for its instance manager, with the time zone data the receiver checks `TZ` against. `postgres.cnpg.imageName` picks another; keep it at major 18.
+It runs CloudNativePG's own Postgres 18 image, `ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie`, not the stack's db image. The db image only adds a guard for an old Docker volume of Postgres 16, which a new cluster never has, and CloudNativePG builds its images for its instance manager, with the time zone data the receiver checks `TZ` against. `postgres.cnpg.imageName` picks another; keep it at major 18.
 
 **Failover.** With more than one instance, the operator promotes a replica when the primary goes away. How long that takes depends on the cluster: on kind a new primary took over in about 2 seconds, on the real test cluster about 26 seconds after the primary's pod was deleted, and a planned switchover (a node drain, a rolling update) took about 10 seconds there, with writes held up for about 20 seconds during a drain. The receiver connects per request to `-rw`, which follows the new primary, so it needs no restart. Each payload connects with a 5 second timeout, so a payload that arrives in that window gets a 500 quickly, and the app sends it again. No payload was lost in the tests.
 

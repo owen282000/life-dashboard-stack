@@ -9,8 +9,8 @@ type: application
 # One version for the whole stack: the chart, the four images it runs and docker-compose.yml
 # all carry the release version. scripts/prepare-release.sh sets these two lines and the
 # images in artifacthub.io/images below, and a release tag must equal them.
-version: 1.3.0
-appVersion: "1.3.0"
+version: 1.3.1
+appVersion: "1.3.1"
 kubeVersion: ">=1.29.0-0"
 home: https://github.com/owen282000/life-dashboard-stack
 sources:
@@ -34,47 +34,29 @@ annotations:
   artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/changes: |
     - kind: fixed
-      description: "A night's hours asleep no longer count the same time twice. The stages of a night were added up as they came, so an app that writes one asleep sample over the whole night next to its stages gave a night of 13 hours where the phone showed 8. They are now laid on one timeline first, on which every moment counts once and the most specific stage has it: deep, REM, light, asleep, then awake. `dash.sleep_stages` has that timeline, so the stages in **Latest night by stage** no longer overlap either."
-    - kind: fixed
-      description: "An iPhone's time in bed that was sent before the stages of the same night is no longer taken for the night itself, with the hours in bed as hours asleep. A session without stages that overlaps one with stages is never the main session."
-    - kind: fixed
-      description: "When one app wrote a night more than once, as Samsung Health does, the version with stages speaks for the night instead of the one that claims the most sleep. A session that names no source keeps all its stages instead of none."
-    - kind: fixed
-      description: "All of this is in the views, so the nights you already stored show the right hours from the first start after the upgrade, and there is nothing to send again from the phone. Reported in life-dashboard-ha#101."
-    - kind: fixed
-      description: "The sample data has such nights for the iPhone: an asleep sample over the whole night next to the stages, and the time in bed as a session of its own."
-    - kind: added
-      description: "Calories and distance per workout. The Android app from 1.36.0 and the iPhone app from 1.15.0 send `kcal` (active energy) and `meters` (distance) with an `exercise` session; `dash.workouts` shows them as `active_kcal` and `distance_m`, and `/api/workouts` and the MCP tool `workouts` return `active_kcal` and `distance_km`, with both totals in the tool's summary. In the Activity dashboard the Workouts table has a Calories and a Distance column, and two new panels, Workout calories per week and Workout distance per week, show both by activity. A workout without the fields, and every workout stored before, has them empty; nothing else changes, and the views pick the columns up at the next start."
-    - kind: added
-      description: "An iPhone's Activity rings. The iPhone app sends them from 1.15.0 as `activity_rings`, one item per day without a record ID, and until now the receiver skipped them. It stores one row per phone and date, and a newer payload replaces the day. The view `dash.ring_days` has the progress and the goal of the Move, Exercise and Stand ring, `GET /api/rings` and the MCP tool `activity_rings` return them, and the Activity dashboard shows each ring per day against its goal."
-    - kind: added
-      description: "Floors, elevation, wheelchair pushes and daylight per day, from the daily totals the Android app sends from 1.36.0 and the iPhone app from 1.15.0: `dash.activity_days` has `floors`, `elevation_m`, `wheelchair_pushes` and `daylight_min`, `/api/days` and the `daily_summary` tool carry them, and the Activity dashboard has the panels **Floors per day** and **Daylight per day**."
-    - kind: added
-      description: "An iPhone's walking speed, step length, asymmetry, double support and steadiness, and its wrist temperature during sleep, in `dash.measurements` and `dash.measurement_days`, from the iPhone app 1.15.0."
-    - kind: added
-      description: "Thirteen metrics for `/api/series`, `/api/trend` and the `trend` tool: `floors`, `elevation_m`, `wheelchair_pushes`, `daylight_min`, `move_kcal`, `ring_exercise_min`, `stand_h`, `wrist_temperature`, `walking_speed`, `walking_step_length`, `walking_asymmetry`, `walking_double_support` and `walking_steadiness`. The catalog (`/api/catalog`, `data_catalog`) says which of them a phone has data for, and gives the days of its rings."
-    - kind: added
-      description: "An iPhone's breathing disturbances, Apple Health's figure for how often breathing was interrupted during sleep (Apple Watch, iOS 18 and later). The iPhone app sends one `breathing_disturbances` record per night from 1.15.0; it is a measure in `dash.measurements` and `dash.measurement_days` on the date you woke up, in events per hour of sleep, the metric `breathing_disturbances` for `/api/series`, `/api/trend` and the `trend` tool, in the catalog, and the panel **Breathing disturbances** in the Sleep dashboard. The sample data has them for the iPhone."
-    - kind: added
-      description: "The sample data has floors for both phones, elevation for the Android phone, and rings, daylight, the walking measures and wrist temperature for the iPhone."
+      description: "`/api/catalog`, `/api/sync` and `/api/days` answer in under a second instead of timing out at 15 s on a stack with millions of stored records. The data and sync views no longer count, min and max the whole `records` table on every call: the receiver keeps a per-day rollup behind them (migration 005), updated by every payload it stores and counted again from `records` at every start, with the views. On a stack with millions of records a start takes a few seconds longer for it. `/api/days` reads resting heart rate through the type and time index instead of aggregating every measurement type first. The JSON, the limits and the per-install scoping are unchanged, and nothing needs sending again from the phone. Thanks to @aingelmo for the rollup that makes catalog, sync and days fast on large databases (#69)."
     - kind: changed
-      description: "The pairing page, the pairing code in the terminal and `install.sh` call the app Life Dashboard, the name the apps now use themselves. The README gives the store prices."
+      description: "A change you make to `records` yourself, such as removing the sample phones with the `DELETE` in the setup guide, reaches **Data and sync**, `/api/catalog` and `/api/sync` at the next start of the receiver, which is why that `DELETE` now comes with a restart. What the phones send shows up right away, as before."
     - kind: changed
-      description: "The receiver and the MCP server run on Python 3.15.2, with psycopg 3.3.9."
+      description: "An install that only ever sent test pings without a `source` is no longer listed in `/api/phones` and `dash.installs`. Such a payload names no platform, so it is no payload source of the install; records sent without a `source` are still listed, under `unknown`."
+    - kind: changed
+      description: "Postgres 18.7 in the db image, and on Kubernetes CloudNativePG's `postgresql:18.7-standard-trixie` as the default of `postgres.cnpg.imageName`, which CloudNativePG rolls out one instance at a time."
+    - kind: changed
+      description: "Grafana 13.3.2."
   artifacthub.io/license: MIT
   artifacthub.io/category: monitoring-logging
   artifacthub.io/images: |
     - name: receiver
-      image: ghcr.io/owen282000/life-dashboard-receiver:1.3.0
+      image: ghcr.io/owen282000/life-dashboard-receiver:1.3.1
       platforms: [linux/amd64, linux/arm64]
     - name: grafana
-      image: ghcr.io/owen282000/life-dashboard-grafana:1.3.0
+      image: ghcr.io/owen282000/life-dashboard-grafana:1.3.1
       platforms: [linux/amd64, linux/arm64]
     - name: db
-      image: ghcr.io/owen282000/life-dashboard-db:1.3.0
+      image: ghcr.io/owen282000/life-dashboard-db:1.3.1
       platforms: [linux/amd64, linux/arm64]
     - name: mcp
-      image: ghcr.io/owen282000/life-dashboard-mcp:1.3.0
+      image: ghcr.io/owen282000/life-dashboard-mcp:1.3.1
       platforms: [linux/amd64, linux/arm64]
   artifacthub.io/links: |
     - name: Android app

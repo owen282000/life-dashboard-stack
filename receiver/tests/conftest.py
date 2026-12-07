@@ -24,7 +24,7 @@ sys.path.insert(0, str(RECEIVER_DIR))
 
 import receiver  # noqa: E402
 
-POSTGRES_IMAGE = "postgres:18.6-alpine"
+POSTGRES_IMAGE = "postgres:18.7-alpine"
 RO_PASSWORD = "test-ro-password"
 
 
