@@ -190,6 +190,16 @@ def page_url(base: str) -> str:
     return base.rstrip("/") + "/pair"
 
 
+def may_be_proxied(base: str) -> bool:
+    """Whether this address probably runs through a reverse proxy, where /pair answers 404.
+
+    The receiver itself speaks plain HTTP, so https:// means something sits in front of it.
+    A name or a public address may, a private IP address over http:// hardly ever does.
+    """
+    parts = urlsplit(base)
+    return parts.scheme.lower() == "https" or not is_private_address(parts.hostname or "")
+
+
 def another_phone(public_url: str, label: str, page: bool, token: bool) -> list[str]:
     """Where the code for another phone comes from: the /pair page when it is on, else pairing.py."""
     if not page:
@@ -197,6 +207,9 @@ def another_phone(public_url: str, label: str, page: bool, token: bool) -> list[
                 "receiver's container: every phone needs its own label."]
     lines = [f"Phone label: {label}. For another phone, open {page_url(public_url)}?label=<label>",
              "from your own network: every phone needs its own label."]
+    if may_be_proxied(public_url):
+        lines += ["If that says not found, a proxy or tunnel sits in between. Then use the local IP",
+                  "address of this machine, such as http://192.168.1.10:8080/pair?label=<label>"]
     if token:
         lines.append("From outside it, add &token=<PAIRING_TOKEN>.")
     return lines

@@ -294,6 +294,13 @@ def test_log_block_names_where_another_phone_pairs():
     assert "pairing.py" not in text and "token" not in text
     text = pairing.log_block("http://192.168.10.138:8080", SECRET, token=True)
     assert "/pair?label=<label>" in text and "add &token=<PAIRING_TOKEN>" in text
+    # Behind a proxy the page answers 404, so the block names the local address as well.
+    local = "such as http://192.168.1.10:8080/pair?label=<label>"
+    assert "not found" not in text
+    for base in ("https://stack.example.com", "https://192.168.10.138", "http://nas.lan:8080"):
+        text = pairing.log_block(base, SECRET)
+        assert f"open {base}/pair?label=<label>" in text and "says not found" in text and local in text
+        assert "not found" not in pairing.log_block(base, SECRET, page=False)
     # The page is off (the chart's default, a rootless engine): the command instead.
     text = pairing.log_block("http://192.168.10.138:8080", SECRET, page=False, token=True)
     assert "/pair" not in text.replace(pairing.PAIR_PAGE, "")

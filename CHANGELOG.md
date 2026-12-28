@@ -4,6 +4,10 @@ Every release of the Life Dashboard Stack and what changed in it. The format fol
 
 ## [Unreleased]
 
+### Fixed
+
+- When `PUBLIC_URL` goes through a reverse proxy or a tunnel, the pairing block in the log and from `python pairing.py` now says to open the `/pair` page on the machine's local IP address, and the installer prints that address for an `https://` one. They named only the public address, where the page answers `not found` on purpose because it shows the signing secret. Reported in [life-dashboard-ha#140](https://github.com/owen282000/life-dashboard-ha/discussions/140).
+
 ## [1.3.1] - 2026-12-07
 
 ### Fixed
