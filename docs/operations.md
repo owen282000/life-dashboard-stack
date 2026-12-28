@@ -114,6 +114,8 @@ kubectl -n life-dashboard exec deploy/lifedash-life-dashboard-receiver -- python
 
 `--mcp-url http://<mcp service>:8090` adds the MCP server's `/health` and its refusal without a token, `--json` prints the results as JSON.
 
+`/pair` answers `{"error": "not found"}` while `/health` is fine: the request most likely came through a reverse proxy or a tunnel, which the page refuses because it shows the signing secret. `PAIRING_PAGE=0` gives the same answer. Open `http://<local IP address of this machine>:8080/pair?label=<label>` from your own network, or run `docker compose exec receiver python pairing.py <label>`. The code holds `PUBLIC_URL` either way. [Exposing it safely](#exposing-it-safely) has the details.
+
 To look around inside the receiver or the MCP server yourself, open `sh`, not `bash`: the images are built on Alpine, which has no `bash`, and they have no `pip` either. For example `docker compose exec receiver sh`, or `kubectl -n life-dashboard exec -it deploy/lifedash-life-dashboard-receiver -- sh`.
 
 ## Backups

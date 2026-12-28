@@ -738,9 +738,12 @@ summary() {
     port_g=$(env_get .env GRAFANA_PORT)
     port_m=$(env_get .env MCP_PORT)
     public=$(env_get .env PUBLIC_URL)
-    receiver=${public:-http://$host:$(port_of RECEIVER_PORT 8080)}
+    local_receiver=http://$host:$(port_of RECEIVER_PORT 8080)
+    receiver=${public:-$local_receiver}
+    # https:// means a proxy in front, and through one /pair answers 404: name the local address.
+    case $receiver in https://*) page_base=$local_receiver ;; *) page_base=${receiver%/} ;; esac
     # The /pair page is on unless PAIRING_PAGE switches it off, as the receiver reads it.
-    case $(env_get .env PAIRING_PAGE | tr '[:upper:]' '[:lower:]') in 0 | false | off | no) page= ;; *) page=${receiver%/}/pair ;; esac
+    case $(env_get .env PAIRING_PAGE | tr '[:upper:]' '[:lower:]') in 0 | false | off | no) page= ;; *) page=$page_base/pair ;; esac
     step "Life Dashboard Stack is running"
     say "Folder:    $DIR (Compose project $PROJECT, $ENGINE_VERSION)"
     say "Grafana:   http://$host:${port_g:-3000}  user admin, the password is GRAFANA_PASSWORD in $DIR/.env"
