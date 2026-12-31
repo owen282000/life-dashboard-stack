@@ -301,7 +301,8 @@ def sleep_nights(from_date: Day, to_date: Day, phone: Phone = None) -> CallToolR
 @server.tool(annotations=READ_ONLY)
 def workouts(from_date: Day, to_date: Day, phone: Phone = None) -> CallToolResult:
     """Every workout: day, start_time and end_time (local time), activity (such as running,
-    walking or biking), minutes, active_kcal and distance_km of the session (null when the
+    walking or biking), minutes with the pauses in them, active_minutes without them (null
+    when the pauses are unknown), active_kcal and distance_km of the session (null when the
     app or the workout has none) and the app that recorded it. A workout that a watch and a
     phone app both recorded is listed once. Dates are inclusive, at most 92 days and 100
     workouts per call."""

@@ -368,7 +368,7 @@ class Reader:
         rows = self._all(
             f"""
             SELECT day, install AS phone, "time" AS start_time, end_time, activity, minutes,
-                   active_kcal, distance_m / 1000 AS distance_km, source_app
+                   active_minutes, active_kcal, distance_m / 1000 AS distance_km, source_app
             FROM dash.workouts WHERE {_WHERE}
             ORDER BY "time", install
             LIMIT %(limit)s

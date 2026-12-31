@@ -329,6 +329,9 @@ def health_records(person, days):
                        "start_time": iso(w_start), "end_time": iso(w_start + timedelta(minutes=minutes)),
                        "duration_seconds": minutes * 60, "kcal": float(minutes * WORKOUT_KCAL[kind]),
                        "uuid": stable_uuid(person.seed, "exercise", d, upper=ios), "source": watch}
+            if ios:
+                # An iPhone knows the pauses of a workout; most sample ones have a short one.
+                session["active_duration_seconds"] = minutes * 60 - 45 * (d.toordinal() % 4)
             if kind in WORKOUT_METERS:
                 session["meters"] = float(minutes * WORKOUT_METERS[kind])
             out["exercise"].append(session)

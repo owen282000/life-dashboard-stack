@@ -138,6 +138,9 @@ def test_sleep_nights_and_workouts(sample_dsn):
     assert "workouts" in result.content[0].text
     # The sample sessions carry kcal, and meters unless it is strength training.
     assert all(r["active_kcal"] > 0 for r in data["rows"])
+    # An iPhone knows the pauses, so its sample sessions carry the minutes without them.
+    assert all(0 < r["active_minutes"] <= r["minutes"] for r in data["rows"])
+    assert any(r["active_minutes"] < r["minutes"] for r in data["rows"])
     assert all((r["distance_km"] is None) == (r["activity"] == "traditional_strength_training")
                for r in data["rows"])
     assert any(r["distance_km"] for r in data["rows"])
@@ -167,7 +170,7 @@ def plain_workout_dsn(server_url, monkeypatch):
 def test_workouts_without_energy_and_distance(plain_workout_dsn):
     result = call("workouts", {"from_date": "2026-10-03", "to_date": "2026-10-03"})
     row, = ok(result)["rows"]
-    assert (row["minutes"], row["active_kcal"], row["distance_km"]) == (45.0, None, None)
+    assert (row["minutes"], row["active_minutes"], row["active_kcal"], row["distance_km"]) == (45.0, None, None, None)
     assert result.content[0].text == "1 workouts, 45 minutes in total: running 1."
 
 

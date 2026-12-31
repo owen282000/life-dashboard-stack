@@ -860,7 +860,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "lifedash-postgres"
       },
-      "description": "Every workout in the range, newest first, with the app that recorded it (dash.workouts). Calories are the active calories of the workout; they and the distance stay empty when the app or the workout has none. Activity codes the stack doesn't know show as Other.",
+      "description": "Every workout in the range, newest first, with the app that recorded it (dash.workouts). Active is the minutes without the pauses, empty when the app doesn't send it. Calories are the active calories of the workout; they and the distance stay empty when the app or the workout has none. Activity codes the stack doesn't know show as Other.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -918,6 +918,26 @@
               {
                 "id": "custom.width",
                 "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Active"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: min"
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "noValue",
+                "value": ""
               }
             ]
           },
@@ -985,7 +1005,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT time AS \"Start\",\n       initcap(replace(activity, '_', ' ')) AS \"Activity\",\n       round(minutes) AS \"Minutes\",\n       round(active_kcal) AS \"Calories\",\n       round((distance_m / 1000)::numeric, 2)::float AS \"Distance\",\n       source_app AS \"App\"\nFROM dash.workouts\nWHERE install IN (${install:sqlstring}) AND $__timeFilter(time)\nORDER BY time DESC\nLIMIT 500",
+          "rawSql": "SELECT time AS \"Start\",\n       initcap(replace(activity, '_', ' ')) AS \"Activity\",\n       round(minutes) AS \"Minutes\",\n       round(active_minutes) AS \"Active\",\n       round(active_kcal) AS \"Calories\",\n       round((distance_m / 1000)::numeric, 2)::float AS \"Distance\",\n       source_app AS \"App\"\nFROM dash.workouts\nWHERE install IN (${install:sqlstring}) AND $__timeFilter(time)\nORDER BY time DESC\nLIMIT 500",
           "refId": "A"
         }
       ],

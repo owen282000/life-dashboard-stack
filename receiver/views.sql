@@ -593,6 +593,8 @@ SELECT r.start_ts AS "time",
             ELSE r.data ->> 'type' END AS activity,
        coalesce(dash.num(r.data -> 'duration_seconds'),
                 extract(epoch FROM r.ts - r.start_ts)) / 60 AS minutes,
+       -- The same without the pauses, from apps that send it; NULL when the pauses are unknown.
+       dash.num(r.data -> 'active_duration_seconds') / 60 AS active_minutes,
        -- Active energy and distance of the session, from apps that send them; NULL otherwise.
        dash.num(r.data -> 'kcal') AS active_kcal,
        dash.num(r.data -> 'meters') AS distance_m

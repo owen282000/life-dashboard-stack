@@ -4,6 +4,10 @@ Every release of the Life Dashboard Stack and what changed in it. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- How long a workout was going, without its pauses. `dash.workouts` has `active_minutes`, from the optional `active_duration_seconds` of [protocol 1.5](https://github.com/owen282000/life-dashboard-protocol/blob/1.5.0/CHANGELOG.md), `/api/workouts` and the MCP tool `workouts` return it, and the Workouts table in the Activity dashboard has an **Active** column. `minutes` keeps the pauses in it. It is empty for a workout stored before the app sends the field, and for one whose app does not know the pauses. The view picks the column up at the next start. Asked for in [life-dashboard-companion-app#316](https://github.com/owen282000/life-dashboard-companion-app/issues/316).
+
 ### Fixed
 
 - When `PUBLIC_URL` goes through a reverse proxy or a tunnel, the pairing block in the log and from `python pairing.py` now says to open the `/pair` page on the machine's local IP address, and the installer prints that address for an `https://` one. They named only the public address, where the page answers `not found` on purpose because it shows the signing secret. Reported in [life-dashboard-ha#140](https://github.com/owen282000/life-dashboard-ha/discussions/140).
