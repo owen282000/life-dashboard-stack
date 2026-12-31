@@ -386,6 +386,18 @@ def test_a_resent_workout_gains_its_energy_and_distance(db):
     assert query(db, "SELECT minutes, active_kcal, distance_m FROM dash.workouts") == [(45.0, 480.0, 7400.0)]
 
 
+def test_a_workout_keeps_its_length_and_has_its_active_minutes(db):
+    run = {"type": "running", "start_time": "2026-10-04T07:00:00Z", "end_time": "2026-10-04T07:50:00Z",
+           "duration_seconds": 3000, "uuid": "e", "source": "Apple Watch"}
+    post(db, envelope(None, source="healthkit_ios", exercise=[run]))
+    assert query(db, "SELECT minutes, active_minutes FROM dash.workouts") == [(50.0, None)]
+    # Sent again by an app that knows the pauses.
+    post(db, envelope(None, source="healthkit_ios", exercise=[{**run, "active_duration_seconds": 2400}]))
+    assert query(db, "SELECT minutes, active_minutes FROM dash.workouts") == [(50.0, 40.0)]
+    post(db, envelope(None, source="healthkit_ios", exercise=[{**run, "active_duration_seconds": "2400"}]))
+    assert query(db, "SELECT minutes, active_minutes FROM dash.workouts") == [(50.0, None)]
+
+
 def test_steps_hourly_takes_the_max_across_sources(db):
     post(db, envelope(1, steps=[
         {"count": 1000, "start_time": "2026-10-04T08:00:00Z", "end_time": "2026-10-04T09:00:00Z", "uuid": "a", "source": "watch"},
